@@ -1,3 +1,9 @@
+// Ashen Banner — our entry for make.fun's turn-based tactics bounty.
+// Five heroes cross a river ford at dusk to rout Warlord Varg's Ashen Warband:
+// grid movement with terrain costs, initiative order, damage forecasts,
+// class abilities, enemy AI, two missions and a battle log, all in game/.
+// This entrypoint hands that game and its screenshots in as a dossier.
+//
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
@@ -43,6 +49,7 @@ try {
     join(out, 'dossier.json'),
     buildDossier(out, caps),
   );
+  console.log('Ashen Banner dossier written: game, screenshots and summary handed in.');
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The
