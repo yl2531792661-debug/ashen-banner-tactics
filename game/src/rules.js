@@ -1,0 +1,106 @@
+// Ashen Banner — pure tactics rules: movement, combat maths, enemy AI.
+import { COLS, ROWS, TERRAIN, CLASSES } from './config.js';
+
+export const key = (x, y) => x + ',' + y;
+export const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+export const inBounds = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+
+export function terrainAt(state, x, y) { return TERRAIN[state.map[y][x]]; }
+export function unitAt(state, x, y) {
+  return state.units.find(u => u.hp > 0 && u.x === x && u.y === y) || null;
+}
+
+// Dijkstra over terrain costs; returns Map key -> {x, y, cost, path:[keys]}
+export function reachableTiles(state, unit) {
+  const best = new Map();
+  const start = key(unit.x, unit.y);
+  best.set(start, { x: unit.x, y: unit.y, cost: 0, path: [start] });
+  const queue = [best.get(start)];
+  while (queue.length) {
+    queue.sort((a, b) => a.cost - b.cost);
+    const cur = queue.shift();
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const x = cur.x + dx, y = cur.y + dy;
+      if (!inBounds(x, y)) continue;
+      const t = terrainAt(state, x, y);
+      if (!isFinite(t.cost)) continue;
+      const occ = unitAt(state, x, y);
+      if (occ && occ.side !== unit.side) continue; // cannot pass enemies
+      const cost = cur.cost + t.cost;
+      if (cost > unit.move) continue;
+      const k = key(x, y), prev = best.get(k);
+      if (!prev || cost < prev.cost) {
+        const node = { x, y, cost, path: [...cur.path, k] };
+        best.set(k, node); queue.push(node);
+      }
+    }
+  }
+  // cannot stop on an occupied tile (other than own start)
+  for (const [k, n] of best) {
+    const occ = unitAt(state, n.x, n.y);
+    if (occ && occ !== unit) best.delete(k);
+  }
+  return best;
+}
+
+export function attackRange(unit, state) {
+  const [lo, hi] = CLASSES[unit.cls].range;
+  const bonus = state && terrainAt(state, unit.x, unit.y).rangeBonus && hi > 1 ? 1 : 0;
+  return [lo, hi + bonus];
+}
+
+export function tilesInRange(state, unit, from = unit) {
+  const [lo, hi] = attackRange(unit, state);
+  const out = [];
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const d = Math.abs(x - from.x) + Math.abs(y - from.y);
+    if (d >= lo && d <= hi) out.push({ x, y });
+  }
+  return out;
+}
+
+export function forecast(state, attacker, defender, opts = {}) {
+  const ac = CLASSES[attacker.cls], dc = CLASSES[defender.cls];
+  const terr = terrainAt(state, defender.x, defender.y);
+  let def = dc.def + terr.def;
+  if (attacker.cls === 'hexer') def = Math.ceil(def / 2);
+  let dmg = Math.max(1, ac.atk - def + (opts.bonus || 0));
+  if (opts.scale) dmg = Math.max(1, Math.round(dmg * opts.scale));
+  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid));
+  const crit = 8;
+  return { dmg, hit, crit, lethal: dmg >= defender.hp };
+}
+
+// Enemy AI: pick a destination + optional target for one enemy unit.
+// Scores tiles by: can attack (best expected damage, prefer kills/weak targets),
+// then closing distance to nearest ally, terrain defence, and not overextending.
+export function planEnemyMove(state, unit) {
+  const allies = state.units.filter(u => u.hp > 0 && u.side === 'ally');
+  if (!allies.length) return null;
+  const reach = reachableTiles(state, unit);
+  let best = null;
+  for (const node of reach.values()) {
+    const ghost = { ...unit, x: node.x, y: node.y };
+    const [lo, hi] = attackRange(ghost, state);
+    let score = -Math.min(...allies.map(a => dist(node, a))) * 2;
+    score += terrainAt(state, node.x, node.y).def * 1.5;
+    if (node.x === unit.x && node.y === unit.y) score += 0.5;
+    let target = null, targetScore = -Infinity;
+    for (const a of allies) {
+      const d = dist(node, a);
+      if (d < lo || d > hi) continue;
+      const f = forecast(state, ghost, a);
+      let s = f.dmg * f.hit / 100 + (f.lethal ? 30 : 0) + (a.cls === 'cleric' ? 4 : 0) - a.hp * 0.08;
+      if (s > targetScore) { targetScore = s; target = a; }
+    }
+    if (target) score += 40 + targetScore;
+    if (!best || score > best.score) best = { node, target, score };
+  }
+  return best;
+}
+
+export function turnOrder(units) {
+  return units.filter(u => u.hp > 0)
+    .slice()
+    .sort((a, b) => CLASSES[b.cls].speed - CLASSES[a.cls].speed || (a.side === 'ally' ? -1 : 1));
+}

@@ -1,0 +1,85 @@
+// Ashen Banner — static game data: terrain, unit classes, missions.
+export const COLS = 12, ROWS = 9, TILE = 72;
+
+export const TERRAIN = {
+  '.': { name: 'Meadow', cost: 1, def: 0, avoid: 0 },
+  'f': { name: 'Pinewood', cost: 2, def: 2, avoid: 15 },
+  'h': { name: 'High ground', cost: 2, def: 1, avoid: 10, rangeBonus: 1 },
+  'w': { name: 'River', cost: Infinity, def: 0, avoid: 0 },
+  'b': { name: 'Stone bridge', cost: 1, def: 0, avoid: 0 },
+  'F': { name: 'Old fort', cost: 1, def: 3, avoid: 10, heal: 4 },
+  'r': { name: 'Rubble', cost: 2, def: 1, avoid: 5 },
+};
+
+export const CLASSES = {
+  knight:  { label: 'Banner Knight', hp: 30, atk: 11, def: 6, move: 4, range: [1, 1], speed: 6, hit: 88,
+             color: '#4a9be8', dark: '#24507e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn.' },
+  lancer:  { label: 'Dawn Lancer', hp: 24, atk: 10, def: 4, move: 6, range: [1, 1], speed: 9, hit: 90,
+             color: '#3ec6b8', dark: '#1d6e64', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage.' },
+  archer:  { label: 'Yew Archer', hp: 20, atk: 9, def: 3, move: 4, range: [2, 3], speed: 8, hit: 92,
+             color: '#7ac74f', dark: '#3f6e26', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage.' },
+  mage:    { label: 'Ember Mage', hp: 18, atk: 12, def: 2, move: 4, range: [1, 2], speed: 7, hit: 86,
+             color: '#b678e8', dark: '#653a8c', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage.' },
+  cleric:  { label: 'Lantern Cleric', hp: 21, atk: 7, def: 3, move: 4, range: [1, 2], speed: 7, hit: 90,
+             color: '#e8d44a', dark: '#8c7a1d', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles.' },
+  brute:   { label: 'Ash Brute', hp: 34, atk: 12, def: 5, move: 3, range: [1, 1], speed: 4, hit: 80,
+             color: '#e04a4a', dark: '#7e2424', ability: 'Cleave', abilityText: 'Heavy axe swings that shake the line.' },
+  skirm:   { label: 'Cinder Skirmisher', hp: 20, atk: 9, def: 3, move: 6, range: [1, 1], speed: 10, hit: 90,
+             color: '#e8843a', dark: '#8c4a1d', ability: 'Slip Away', abilityText: 'Fast, and hard to pin down.' },
+  hexer:   { label: 'Ash Hexer', hp: 17, atk: 11, def: 2, move: 4, range: [1, 2], speed: 6, hit: 85,
+             color: '#c94a7a', dark: '#6e2440', ability: 'Hex', abilityText: 'Curses that ignore half your defence.' },
+  slinger: { label: 'Rubble Slinger', hp: 19, atk: 8, def: 3, move: 4, range: [2, 3], speed: 8, hit: 88,
+             color: '#d8a04a', dark: '#7a581d', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
+  warlord: { label: 'Warlord Varg', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
+             color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'His warband fights harder near him.', boss: true },
+};
+
+export const MISSIONS = [
+  {
+    name: 'Mission I · The Ford at Dusk',
+    objective: 'Objective: defeat Warlord Varg and his warband',
+    map: [
+      '..f....ww..f',
+      '.f..h.ww.f..',
+      '....f.ww..h.',
+      '..r...bb....',
+      '.f....bb..F.',
+      '....h.ww....',
+      '..f...ww.r..',
+      '.h..f.ww..f.',
+      '......ww....',
+    ],
+    allies: [
+      ['knight', 'Ser Bram', 2, 4], ['lancer', 'Wren', 1, 6], ['archer', 'Tamsin', 1, 2],
+      ['mage', 'Odo', 0, 4], ['cleric', 'Sister Pell', 0, 6],
+    ],
+    enemies: [
+      ['skirm', 'Skitter', 8, 2], ['brute', 'Mog', 8, 5], ['slinger', 'Peb', 10, 3],
+      ['hexer', 'Vex', 10, 6], ['brute', 'Harg', 9, 4], ['warlord', 'Warlord Varg', 10, 4],
+    ],
+  },
+  {
+    name: 'Mission II · The Burnt Chapel',
+    objective: 'Objective: hold the chapel and rout the second warband',
+    map: [
+      'f...rr....f.',
+      '..f.FF..h...',
+      '....FF..f.r.',
+      '.h......ww..',
+      '...f....wwf.',
+      '..r..h..ww..',
+      '.f......bb..',
+      '....f...ww..',
+      '..h...r.wwf.',
+    ],
+    allies: [
+      ['knight', 'Ser Bram', 4, 2], ['lancer', 'Wren', 3, 5], ['archer', 'Tamsin', 5, 1],
+      ['mage', 'Odo', 4, 4], ['cleric', 'Sister Pell', 5, 3],
+    ],
+    enemies: [
+      ['skirm', 'Nix', 9, 1], ['skirm', 'Fenn', 10, 6], ['brute', 'Ugg', 8, 4],
+      ['hexer', 'Morra', 11, 3], ['slinger', 'Titch', 11, 7], ['brute', 'Brog', 9, 7],
+      ['warlord', 'Warlord Varg', 11, 5],
+    ],
+  },
+];

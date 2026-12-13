@@ -1,0 +1,33 @@
+// Ashen Banner — tiny WebAudio sound effects, no assets.
+let ctx = null, enabled = true;
+export function setSound(on) { enabled = on; }
+function ac() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+function tone(freq, dur, type = 'sine', gain = 0.12, slide = 0, delay = 0) {
+  if (!enabled) return;
+  try {
+    const a = ac(), t = a.currentTime + delay;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur);
+  } catch (e) { /* audio is optional */ }
+}
+export const sfx = {
+  select: () => tone(660, 0.08, 'triangle', 0.06),
+  move: () => { tone(220, 0.07, 'triangle', 0.05); tone(262, 0.07, 'triangle', 0.05, 0, 0.07); },
+  hit: () => tone(160, 0.18, 'sawtooth', 0.14, -90),
+  crit: () => { tone(880, 0.22, 'square', 0.1, -500); tone(140, 0.3, 'sawtooth', 0.16, -80, 0.03); },
+  miss: () => tone(520, 0.16, 'sine', 0.07, 260),
+  heal: () => { tone(523, 0.18, 'sine', 0.09); tone(659, 0.22, 'sine', 0.09, 0, 0.1); tone(784, 0.3, 'sine', 0.09, 0, 0.2); },
+  fire: () => tone(90, 0.45, 'sawtooth', 0.18, 160),
+  death: () => tone(300, 0.5, 'triangle', 0.14, -220),
+  turn: () => { tone(392, 0.14, 'triangle', 0.09); tone(523, 0.2, 'triangle', 0.09, 0, 0.11); },
+  win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 0, i * 0.16)),
+  lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, 0, i * 0.2)),
+};

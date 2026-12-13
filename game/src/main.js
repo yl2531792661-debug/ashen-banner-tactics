@@ -1,0 +1,460 @@
+// Ashen Banner — game state, input, turn flow, enemy phase, screenshot staging.
+import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN } from './config.js';
+import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key } from './rules.js';
+import { drawBoard } from './render.js';
+import { sfx, setSound } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('board'), ctx = canvas.getContext('2d');
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot');
+let seed = Number(params.get('seed') || 7);
+function rng() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+
+let state, view, missionIdx = 0, soundOn = true, busy = false;
+let stats = { kills: 0, damage: 0, rounds: 1 };
+
+function makeUnit(cls, name, x, y, side) {
+  const c = CLASSES[cls];
+  return { cls, name, x, y, side, hp: c.hp, maxHp: c.hp, atk: c.atk, move: c.move,
+           acted: false, stunned: false, flash: 0, px: null, py: null, movedTiles: 0 };
+}
+
+function newGame(idx) {
+  missionIdx = idx;
+  const m = MISSIONS[idx];
+  state = {
+    map: m.map, round: 1, over: false,
+    units: [
+      ...m.allies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'ally')),
+      ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
+    ],
+  };
+  stats = { kills: 0, damage: 0, rounds: 1 };
+  view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
+           path: null, targets: null, particles: [], floats: [], active: null, mode: 'move' };
+  $('mission-line').textContent = m.name + (idx === 0 ? ' — rout the Ashen Warband' : ' — hold the chapel');
+  $('objective').textContent = m.objective;
+  $('btn-mission').textContent = idx === 0 ? 'Mission II ▸' : '◂ Mission I';
+  $('overlay').classList.add('hidden');
+  $('log').innerHTML = '';
+  log(`<b>${m.name}</b> — the warband holds the far bank.`, 'sys');
+  startRound(true);
+}
+
+function order() { return turnOrder(state.units); }
+function activeUnit() { return view.active; }
+
+function startRound(first = false) {
+  for (const u of state.units) { u.acted = false; u.movedTiles = 0; }
+  // fort healing at round start
+  if (!first) for (const u of state.units) {
+    const t = terrainAt(state, u.x, u.y);
+    if (u.hp > 0 && t.heal && u.hp < u.maxHp) {
+      const amt = Math.min(t.heal, u.maxHp - u.hp); u.hp += amt;
+      addFloat(u, '+' + amt, '#8fe388');
+    }
+  }
+  stats.rounds = state.round;
+  banner(state.round === 1 ? '⚔  Battle begins' : `— Round ${state.round} —`);
+  advance();
+}
+
+function banner(text) {
+  const b = $('banner'); b.textContent = text; b.classList.remove('hidden');
+  clearTimeout(banner._t); banner._t = setTimeout(() => b.classList.add('hidden'), 1500);
+}
+
+function advance() {
+  if (state.over) return;
+  clearModes();
+  const next = order().find(u => !u.acted);
+  if (!next) { state.round++; startRound(); return; }
+  view.active = next;
+  if (next.stunned) {
+    next.stunned = false; next.acted = true;
+    log(`<b class="${next.side}">${next.name}</b> is stunned and loses the turn.`);
+    addFloat(next, 'STUNNED', '#ffe27a', 16);
+    refreshPanel();
+    setTimeout(advance, SHOT ? 0 : 650);
+    return;
+  }
+  refreshPanel();
+  if (SHOT) { busy = false; return; } // screenshot staging sets the scene itself
+  if (next.side === 'enemy') { busy = true; setTimeout(() => enemyAct(next), 520); }
+  else { busy = false; selectUnit(next); }
+}
+
+function selectUnit(u) {
+  view.active = u; view.mode = 'move';
+  view.reachable = reachableTiles(state, u);
+  view.attackTiles = tilesInRange(state, u);
+  view.abilityTiles = null; view.targets = null; view.path = null;
+  refreshPanel();
+}
+
+function clearModes() {
+  view.reachable = view.attackTiles = view.abilityTiles = view.path = view.targets = null;
+  $('forecast').classList.add('hidden');
+  $('btn-attack').classList.remove('armed'); $('btn-ability').classList.remove('armed');
+}
+
+function targetsInRange(u) {
+  const tiles = new Set(tilesInRange(state, u).map(t => key(t.x, t.y)));
+  return state.units.filter(e => e.hp > 0 && e.side !== u.side && tiles.has(key(e.x, e.y)));
+}
+
+function refreshPanel() {
+  $('round-num').textContent = state.round;
+  const a = activeUnit();
+  $('phase-label').textContent = state.over ? 'Battle over'
+    : a ? (a.side === 'ally' ? `${a.name} to act` : 'Enemy turn…') : '';
+  $('phase-label').style.color = a && a.side === 'enemy' ? '#f59a8f' : '';
+  const ol = $('turn-order'); ol.innerHTML = '';
+  for (const u of order()) {
+    const li = document.createElement('li');
+    li.className = u.side + (u === a ? ' active' : '') + (u.acted && u !== a ? ' done' : '');
+    li.innerHTML = `<span class="dot"></span>${u.name}${u.stunned ? ' ✦' : ''}<span class="hp-mini">${u.hp}/${u.maxHp} HP</span>`;
+    ol.appendChild(li);
+  }
+  const u = view.inspect || a;
+  if (u) {
+    const c = CLASSES[u.cls];
+    $('unit-name').textContent = `${u.name} · ${c.label}`;
+    $('unit-sub').textContent = `${u.side === 'ally' ? 'Your banner' : 'Ashen Warband'} — standing on ${terrainAt(state, u.x, u.y).name}`;
+    $('hp-fill').style.width = Math.max(0, u.hp / u.maxHp * 100) + '%';
+    $('hp-text').textContent = `${u.hp} / ${u.maxHp} HP`;
+    $('unit-stats').innerHTML =
+      [['ATK', c.atk], ['DEF', c.def], ['MOVE', c.move], ['RANGE', c.range[0] === c.range[1] ? c.range[0] : c.range.join('–')]]
+      .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+    $('unit-ability').innerHTML = `<b>✦ ${c.ability}</b> — ${c.abilityText}`;
+  }
+  const mine = a && a.side === 'ally' && !busy && !state.over;
+  $('btn-attack').disabled = !mine || !targetsInRange(a).length;
+  $('btn-ability').disabled = !mine || a.abilityUsed;
+  $('btn-wait').disabled = !mine;
+  $('btn-end').disabled = !mine;
+}
+
+function log(html, cls = '') {
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  li.innerHTML = html;
+  const ul = $('log'); ul.prepend(li);
+  while (ul.children.length > 40) ul.lastChild.remove();
+}
+
+function addFloat(u, text, color = '#ffd94a', size = 21) {
+  view.floats.push({ x: (u.px ?? u.x * TILE + TILE / 2), y: (u.py ?? u.y * TILE + TILE / 2) - 46,
+                     text, color, size, life: 1.4 });
+}
+function burst(u, color, n = 16) {
+  const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
+  for (let i = 0; i < n; i++) {
+    const ang = rng() * Math.PI * 2, sp = 40 + rng() * 130;
+    view.particles.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 60,
+                          r: 2 + rng() * 3.5, color, life: 0.7 + rng() * 0.5 });
+  }
+}
+
+function animateMove(u, pathKeys, done) {
+  const pts = pathKeys.map(k => { const [x, y] = k.split(',').map(Number); return [x * TILE + TILE / 2, y * TILE + TILE / 2]; });
+  if (SHOT || pts.length < 2) { const [x, y] = pathKeys[pathKeys.length - 1].split(',').map(Number); u.x = x; u.y = y; u.px = u.py = null; done(); return; }
+  let i = 0, t = 0;
+  u.px = pts[0][0]; u.py = pts[0][1];
+  const step = () => {
+    t += 0.14;
+    if (t >= 1) { i++; t = 0; if (i >= pts.length - 1) {
+      const [x, y] = pathKeys[pathKeys.length - 1].split(',').map(Number);
+      u.x = x; u.y = y; u.px = u.py = null; done(); return;
+    } }
+    u.px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t;
+    u.py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t - Math.sin(t * Math.PI) * 5;
+    requestAnimationFrame(step);
+  };
+  step();
+}
+
+function dealDamage(attacker, defender, opts = {}) {
+  const f = forecast(state, attacker, defender, opts);
+  const roll = rng() * 100;
+  defender.flash = 6;
+  if (roll > f.hit) {
+    addFloat(defender, 'MISS', '#cfd6de', 18); sfx.miss();
+    log(`<b class="${attacker.side}">${attacker.name}</b> swings at <b class="${defender.side}">${defender.name}</b> — <i>missed</i> (${f.hit}% to hit).`);
+    return 0;
+  }
+  const crit = rng() * 100 < f.crit;
+  const dmg = crit ? Math.round(f.dmg * 1.6) : f.dmg;
+  defender.hp = Math.max(0, defender.hp - dmg);
+  if (attacker.side === 'ally') stats.damage += dmg;
+  addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 26 : 21);
+  burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 26 : 15);
+  crit ? sfx.crit() : sfx.hit();
+  log(`<b class="${attacker.side}">${attacker.name}</b> hits <b class="${defender.side}">${defender.name}</b> for <span class="dmg">${dmg}</span>${crit ? ' (critical!)' : ''}.`);
+  if (defender.hp <= 0) {
+    burst(defender, '#f3e9d2', 30); sfx.death();
+    addFloat(defender, 'FALLEN', '#ff8a7a', 20);
+    log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
+    if (attacker.side === 'ally') stats.kills++;
+  }
+  return dmg;
+}
+
+function checkEnd() {
+  const allies = state.units.some(u => u.side === 'ally' && u.hp > 0);
+  const enemies = state.units.some(u => u.side === 'enemy' && u.hp > 0);
+  if (allies && enemies) return false;
+  state.over = true; busy = true; clearModes(); refreshPanel();
+  const win = allies;
+  win ? sfx.win() : sfx.lose();
+  $('overlay-sigil').textContent = win ? '⚑' : '☠';
+  $('overlay-title').textContent = win ? 'VICTORY' : 'DEFEAT';
+  $('overlay-text').textContent = win
+    ? 'The Ashen Banner is torn down and the ford is yours. The lanterns along the river burn again.'
+    : 'The banner falls in the dusk. Regroup, rethink the crossing, and try again.';
+  $('overlay-stats').innerHTML =
+    [[stats.rounds, 'Rounds'], [stats.kills, 'Foes felled'], [stats.damage, 'Damage dealt'],
+     [state.units.filter(u => u.side === 'ally' && u.hp > 0).length, 'Heroes standing']]
+    .map(([v, k]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  $('btn-next-mission').style.display = win && missionIdx === 0 ? '' : 'none';
+  setTimeout(() => $('overlay').classList.remove('hidden'), SHOT ? 0 : 900);
+  return true;
+}
+
+function endTurn(u) {
+  u.acted = true; u.abilityUsed = false;
+  if (checkEnd()) return;
+  advance();
+}
+
+function enemyAct(u) {
+  if (state.over || u.hp <= 0) { busy = false; advance(); return; }
+  const plan = planEnemyMove(state, u);
+  const finish = () => {
+    if (plan && plan.target && plan.target.hp > 0) {
+      setTimeout(() => { dealDamage(u, plan.target); refreshPanel(); setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 620); }, SHOT ? 0 : 260);
+    } else { busy = false; endTurn(u); }
+  };
+  if (plan && (plan.node.x !== u.x || plan.node.y !== u.y)) {
+    sfx.move();
+    animateMove(u, plan.node.path, finish);
+  } else finish();
+}
+
+// ---- player actions ----
+function playerAttack(target) {
+  const u = activeUnit(); busy = true; clearModes();
+  const bonus = u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0;
+  if (bonus) log(`<b class="ally">${u.name}</b> charges — +6 damage!`);
+  dealDamage(u, target, { bonus });
+  refreshPanel();
+  setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 650);
+}
+
+function playerAbility(tile) {
+  const u = activeUnit(); busy = true; clearModes(); u.abilityUsed = true;
+  const at = (x, y) => unitAt(state, x, y);
+  if (u.cls === 'cleric') {
+    const t = at(tile.x, tile.y);
+    const amt = Math.min(12, t.maxHp - t.hp); t.hp += amt;
+    addFloat(t, '+' + amt, '#8fe388', 23); burst(t, '#ffe9a8', 18); sfx.heal();
+    log(`<b class="ally">${u.name}</b> mends <b class="ally">${t.name}</b> for <span class="dmg">${amt}</span> HP.`);
+  } else if (u.cls === 'knight') {
+    const t = at(tile.x, tile.y);
+    dealDamage(u, t);
+    if (t.hp > 0) { t.stunned = true; addFloat(t, 'STUNNED', '#ffe27a', 16);
+      log(`<b class="enemy">${t.name}</b> is stunned by the shield bash.`); }
+  } else { // archer volley / mage fireball: 3x3 area
+    sfx.fire();
+    const scale = u.cls === 'archer' ? 0.6 : 1;
+    let hitAny = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const t = at(tile.x + dx, tile.y + dy);
+      burst({ x: tile.x + dx, y: tile.y + dy, px: (tile.x + dx) * TILE + 36, py: (tile.y + dy) * TILE + 36 },
+            u.cls === 'mage' ? '#ff8a3a' : '#d9e8a8', 7);
+      if (t && t.side === 'enemy') { dealDamage(u, t, { scale }); hitAny = true; }
+    }
+    if (!hitAny) log(`<b class="ally">${u.name}</b>'s ${CLASSES[u.cls].ability} finds no target.`);
+  }
+  refreshPanel();
+  setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 700);
+}
+
+function abilityTilesFor(u) {
+  const out = [];
+  if (u.cls === 'cleric') {
+    for (const a of state.units) if (a.side === 'ally' && a.hp > 0 && a.hp < a.maxHp && dist(u, a) <= 3) out.push({ x: a.x, y: a.y });
+  } else if (u.cls === 'knight') {
+    for (const e of targetsInRange(u)) out.push({ x: e.x, y: e.y });
+  } else {
+    const [lo, hi] = u.cls === 'archer' ? [2, 4] : [1, 3];
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+      const d = Math.abs(x - u.x) + Math.abs(y - u.y);
+      if (d >= lo && d <= hi) out.push({ x, y });
+    }
+  }
+  return out;
+}
+
+function tileFromEvent(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * COLS);
+  const y = Math.floor((e.clientY - r.top) / r.height * ROWS);
+  return (x >= 0 && y >= 0 && x < COLS && y < ROWS) ? { x, y } : null;
+}
+
+canvas.addEventListener('mousemove', e => {
+  const t = tileFromEvent(e); view.hover = t;
+  const fc = $('forecast'); fc.classList.add('hidden'); view.path = null;
+  if (!t) return;
+  const u = activeUnit();
+  const occ = unitAt(state, t.x, t.y);
+  view.inspect = occ || view.inspect;
+  if (u && u.side === 'ally' && !busy && !state.over) {
+    if (view.mode === 'move' && view.reachable && view.reachable.has(key(t.x, t.y))) {
+      view.path = view.reachable.get(key(t.x, t.y)).path;
+    }
+    if (occ && occ.side === 'enemy' && targetsInRange(u).includes(occ)) {
+      const f = forecast(state, u, occ, { bonus: u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0 });
+      const terr = terrainAt(state, occ.x, occ.y);
+      fc.innerHTML = `<div class="fc-title">⚔ ${u.name} → ${occ.name}</div>
+        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%<br>
+        ${occ.name}: ${occ.hp} HP on ${terr.name}${f.lethal ? ' · <b class="bad">lethal!</b>' : ''}`;
+      const r = canvas.getBoundingClientRect(), wrap = $('board-wrap').getBoundingClientRect();
+      fc.style.left = Math.min(wrap.width - 220, (t.x + 1) / COLS * r.width + (r.left - wrap.left) + 8) + 'px';
+      fc.style.top = Math.max(6, t.y / ROWS * r.height + (r.top - wrap.top) - 10) + 'px';
+      fc.classList.remove('hidden');
+    }
+  }
+  refreshPanelSoft();
+});
+let panelTick = 0;
+function refreshPanelSoft() { if (++panelTick % 6 === 0) refreshPanel(); }
+
+canvas.addEventListener('click', e => {
+  const t = tileFromEvent(e); if (!t || busy || state.over) return;
+  const u = activeUnit(); if (!u || u.side !== 'ally') return;
+  const occ = unitAt(state, t.x, t.y);
+  if (view.mode === 'attack') {
+    if (occ && occ.side === 'enemy' && targetsInRange(u).includes(occ)) { playerAttack(occ); return; }
+    selectUnit(u); return;
+  }
+  if (view.mode === 'ability') {
+    const ok = (view.abilityTiles || []).some(a => a.x === t.x && a.y === t.y);
+    if (ok && (u.cls === 'archer' || u.cls === 'mage' || occ)) { playerAbility(t); return; }
+    selectUnit(u); return;
+  }
+  // move mode: click enemy in range to attack directly
+  if (occ && occ.side === 'enemy' && targetsInRange(u).includes(occ)) { playerAttack(occ); return; }
+  if (view.reachable && view.reachable.has(key(t.x, t.y)) && !(t.x === u.x && t.y === u.y)) {
+    const node = view.reachable.get(key(t.x, t.y));
+    busy = true; clearModes(); sfx.move();
+    u.movedTiles = node.path.length - 1;
+    animateMove(u, node.path, () => {
+      busy = false;
+      log(`<b class="ally">${u.name}</b> moves to the ${terrainAt(state, u.x, u.y).name.toLowerCase()}.`);
+      selectUnit(u);
+      view.reachable = new Map([[key(u.x, u.y), { x: u.x, y: u.y, cost: 0, path: [key(u.x, u.y)] }]]);
+      refreshPanel();
+    });
+    return;
+  }
+  if (occ) { view.inspect = occ; sfx.select(); refreshPanel(); }
+});
+
+$('btn-attack').onclick = () => {
+  const u = activeUnit(); if (!u) return;
+  view.mode = 'attack'; view.targets = targetsInRange(u);
+  $('btn-attack').classList.add('armed'); $('btn-ability').classList.remove('armed');
+  log('Choose a target in range.', 'sys');
+};
+$('btn-ability').onclick = () => {
+  const u = activeUnit(); if (!u || u.abilityUsed) return;
+  if (u.cls === 'lancer') { log('<b class="ally">Charge</b> is passive: move 3+ tiles, then attack for +6.', 'sys'); return; }
+  view.mode = 'ability'; view.abilityTiles = abilityTilesFor(u); view.targets = null;
+  $('btn-ability').classList.add('armed'); $('btn-attack').classList.remove('armed');
+  if (!view.abilityTiles.length) log('No valid ability target right now.', 'sys');
+};
+$('btn-wait').onclick = () => { const u = activeUnit(); if (u && !busy) { log(`<b class="ally">${u.name}</b> holds position.`); endTurn(u); } };
+$('btn-end').onclick = () => { const u = activeUnit(); if (u && !busy) endTurn(u); };
+$('btn-restart').onclick = () => newGame(missionIdx);
+$('btn-again').onclick = () => newGame(missionIdx);
+$('btn-mission').onclick = () => newGame(missionIdx === 0 ? 1 : 0);
+$('btn-next-mission').onclick = () => newGame(1);
+$('btn-sound').onclick = () => { soundOn = !soundOn; setSound(soundOn); $('btn-sound').textContent = soundOn ? '♪ On' : '♪ Off'; };
+
+document.addEventListener('keydown', e => {
+  const u = activeUnit();
+  if (e.key === 'Tab') { e.preventDefault(); if (u) { view.inspect = u; refreshPanel(); } }
+  else if ((e.key === 'a' || e.key === 'A') && !$('btn-attack').disabled) $('btn-attack').click();
+  else if ((e.key === 'q' || e.key === 'Q') && !$('btn-ability').disabled) $('btn-ability').click();
+  else if (e.key === ' ' && !$('btn-wait').disabled) { e.preventDefault(); $('btn-wait').click(); }
+  else if (e.key === 'Escape' && u && u.side === 'ally' && !busy) selectUnit(u);
+});
+
+// ---- screenshot staging: deterministic mid-battle states, real renders ----
+function stageShot(kind) {
+  // advance the battle a little so screenshots show a real, developed fight
+  const byName = n => state.units.find(u => u.name === n);
+  if (kind === 'cover' || kind === 'combat' || kind === 'ability' || kind === 'victory') {
+    state.round = 3; stats.rounds = 3;
+    const moves = [
+      ['Ser Bram', 6, 4], ['Wren', 5, 6], ['Tamsin', 4, 2], ['Odo', 3, 5], ['Sister Pell', 2, 6],
+      ['Skitter', 6, 3], ['Mog', 7, 4], ['Peb', 9, 3], ['Vex', 9, 6], ['Harg', 8, 5], ['Warlord Varg', 9, 4],
+    ];
+    for (const [n, x, y] of moves) { const u = byName(n); if (u) { u.x = x; u.y = y; } }
+    byName('Mog').hp = 19; byName('Ser Bram').hp = 24; byName('Skitter').hp = 12;
+    byName('Wren').hp = 18; byName('Harg').hp = 26;
+    $('log').innerHTML = '';
+    log('<b class="ally">Tamsin</b> hits <b class="enemy">Skitter</b> for <span class="dmg">8</span>.');
+    log('<b class="enemy">Mog</b> hits <b class="ally">Ser Bram</b> for <span class="dmg">6</span>.');
+    log('<b class="ally">Wren</b> charges — +6 damage!');
+    log('— Round 3 —', 'sys');
+  }
+  if (kind === 'cover') {
+    const u = byName('Ser Bram');
+    for (const e of state.units) e.acted = e.side === 'enemy' && e.name === 'Skitter';
+    view.active = u; busy = false; selectUnit(u);
+    view.targets = targetsInRange(u);
+    view.inspect = byName('Warlord Varg');
+  } else if (kind === 'combat') {
+    const u = byName('Odo');
+    view.active = u; busy = false; selectUnit(u);
+    view.mode = 'ability'; view.abilityTiles = abilityTilesFor(u);
+    $('btn-ability').classList.add('armed');
+    burst(byName('Mog'), '#ff8a3a', 22); burst(byName('Harg'), '#ffb03a', 16);
+    addFloat(byName('Mog'), '-11', '#ffd94a', 23);
+    addFloat(byName('Harg'), 'CRIT -14', '#ff9a3a', 24);
+    view.inspect = u;
+  } else if (kind === 'ability') {
+    const u = byName('Tamsin');
+    view.active = u; busy = false; selectUnit(u);
+    view.mode = 'attack'; view.targets = targetsInRange(u);
+    $('btn-attack').classList.add('armed');
+    view.inspect = byName('Peb');
+    log('<b class="ally">Sister Pell</b> mends <b class="ally">Wren</b> for <span class="dmg">6</span> HP.');
+  } else if (kind === 'victory') {
+    for (const e of state.units) if (e.side === 'enemy') e.hp = 0;
+    stats.kills = 6; stats.damage = 118;
+    checkEnd();
+  }
+  refreshPanel();
+}
+
+newGame(0);
+if (SHOT) { busy = false; $('banner').classList.add('hidden'); stageShot(SHOT); }
+
+let last = performance.now();
+function frame(now) {
+  view.time = now;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  for (const p of view.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; p.life -= dt; }
+  view.particles = view.particles.filter(p => p.life > 0);
+  for (const f of view.floats) { f.y -= 34 * dt; f.life -= dt; }
+  view.floats = view.floats.filter(f => f.life > 0);
+  for (const u of state.units) if (u.flash > 0) u.flash--;
+  drawBoard(ctx, state, view);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

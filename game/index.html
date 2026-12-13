@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashen Banner — Turn-Based Tactics</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">
+      <div class="sigil">⚑</div>
+      <div>
+        <h1>ASHEN BANNER</h1>
+        <p id="mission-line">Mission I · The Ford at Dusk — rout the Ashen Warband</p>
+      </div>
+    </div>
+    <div id="round-box">
+      <div class="round-label">ROUND</div>
+      <div id="round-num">1</div>
+      <div id="phase-label">Your move</div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-mission" title="Switch mission">Mission II ▸</button>
+      <button id="btn-sound" title="Toggle sound">♪ On</button>
+      <button id="btn-restart" title="Restart mission">↺ Restart</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <section id="board-wrap">
+      <canvas id="board" width="864" height="648"></canvas>
+      <div id="banner" class="hidden"></div>
+      <div id="forecast" class="hidden"></div>
+    </section>
+
+    <aside id="panel">
+      <div class="panel-block" id="order-block">
+        <h2>Turn order</h2>
+        <ol id="turn-order"></ol>
+      </div>
+
+      <div class="panel-block" id="unit-block">
+        <h2 id="unit-name">Select a unit</h2>
+        <div id="unit-sub">Click the highlighted unit, or press Tab</div>
+        <div id="hp-row"><div id="hp-bar"><div id="hp-fill"></div></div><span id="hp-text"></span></div>
+        <div id="unit-stats"></div>
+        <div id="unit-ability"></div>
+      </div>
+
+      <div class="panel-block" id="actions-block">
+        <div class="btn-row">
+          <button id="btn-attack" class="act primary">⚔ Attack</button>
+          <button id="btn-ability" class="act">✦ Ability</button>
+          <button id="btn-wait" class="act">⧗ Wait</button>
+        </div>
+        <button id="btn-end" class="act end">End unit's turn ▸</button>
+        <p id="hint">Blue tiles: move · Red tiles: attack range · Forest &amp; hills grant defence. Healers restore allies.</p>
+      </div>
+
+      <div class="panel-block grow" id="log-block">
+        <h2>Battle log</h2>
+        <ul id="log"></ul>
+      </div>
+    </aside>
+  </main>
+
+  <footer id="foot">
+    <span><b>Mouse</b> select / move / attack</span>
+    <span><b>Tab</b> next unit</span>
+    <span><b>A</b> attack mode</span>
+    <span><b>Q</b> ability</span>
+    <span><b>Space</b> wait</span>
+    <span><b>Esc</b> cancel</span>
+    <span class="spacer"></span>
+    <span id="objective">Objective: defeat Warlord Varg and his warband</span>
+  </footer>
+
+  <div id="overlay" class="hidden">
+    <div id="overlay-card">
+      <div id="overlay-sigil">⚑</div>
+      <h2 id="overlay-title">Victory</h2>
+      <p id="overlay-text"></p>
+      <div id="overlay-stats"></div>
+      <div class="btn-row center">
+        <button id="btn-again" class="act primary big">Play again</button>
+        <button id="btn-next-mission" class="act big">Next mission ▸</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
