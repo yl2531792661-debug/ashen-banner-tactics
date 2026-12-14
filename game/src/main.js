@@ -340,6 +340,7 @@ function strike(attacker, defender, done) {
   const ax = attacker.x * TILE + 36, ay = attacker.y * TILE + 30;
   const dx = defender.x * TILE + 36, dy = defender.y * TILE + 30;
   if (RANGED.has(attacker.cls) && dist(attacker, defender) > 1) {
+    if (attacker.cls === 'archer' || attacker.cls === 'slinger') attacker.drawAnim = { t: 0 };
     sfx.whoosh();
     view.projectiles.push({ x0: ax, y0: ay, x1: dx, y1: dy, t: 0, dur: 0.34,
       kind: attacker.cls === 'mage' || attacker.cls === 'hexer' ? 'orb' : 'arrow',
@@ -855,7 +856,8 @@ function stageShot(kind) {
     view.active = u; busy = false; selectUnit(u);
     view.mode = 'attack'; view.targets = targetsInRange(u);
     $('btn-attack').classList.add('armed');
-    view.inspect = byName('Peb');
+    u.drawAnim = { t: 0.5, hold: true }; // frozen at full draw — the bow is the showpiece
+    view.inspect = u;
     for (let i = 0; i < 16; i++) { // volley streaks frozen mid-flight
       const ax = 7 * TILE + rng() * TILE * 3, ay = 2 * TILE + rng() * TILE * 3;
       view.particles.push({ x: ax - 30, y: ay - 58, vx: 300, vy: 560, r: 2.4,
@@ -909,6 +911,7 @@ function frame(now) {
     if (u.flash > 0) u.flash--;
     if (u.lunge) { u.lunge.t += dt * 5.2; if (u.lunge.t >= 1) u.lunge = null; }
     if (u.recoil) { u.recoil.t += dt * 4.2; if (u.recoil.t >= 1) u.recoil = null; }
+    if (u.drawAnim && !u.drawAnim.hold) { u.drawAnim.t += dt * 2.6; if (u.drawAnim.t >= 1) u.drawAnim = null; }
   }
   view.shake = Math.max(0, (view.shake || 0) - dt * 26);
   for (const p of view.projectiles || []) {
