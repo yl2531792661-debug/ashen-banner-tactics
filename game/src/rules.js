@@ -76,7 +76,8 @@ export function forecast(state, attacker, defender, opts = {}) {
   if (aura) atkMod += 2;
   let dmg = Math.max(1, ac.atk + atkMod - def + (opts.bonus || 0));
   if (opts.scale) dmg = Math.max(1, Math.round(dmg * opts.scale));
-  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0)));
+  const rainPenalty = state.weather === 'rain' && ac.range[1] > 1 ? 5 : 0; // chapel rain
+  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0) - rainPenalty));
   const crit = flank ? 16 : 8;
   const shield = defender.shield || 0;
   return { dmg, hit, crit, flank, aura, shield, lethal: dmg - shield >= defender.hp };
@@ -108,6 +109,18 @@ export function planEnemyMove(state, unit) {
     if (!best || score > best.score) best = { node, target, score };
   }
   return best;
+}
+
+// Every tile any living enemy could attack next turn (move + weapon range).
+export function threatTiles(state) {
+  const out = new Set();
+  for (const e of state.units) {
+    if (e.hp <= 0 || e.side !== 'enemy' || e.stunned) continue;
+    for (const node of reachableTiles(state, e).values()) {
+      for (const t of tilesInRange(state, e, node)) out.add(key(t.x, t.y));
+    }
+  }
+  return out;
 }
 
 export function turnOrder(units) {

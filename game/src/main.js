@@ -1,7 +1,7 @@
 // Ashen Banner — game state, input, turn flow, enemy phase, screenshot staging.
-import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN } from './config.js';
-import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key } from './rules.js';
-import { drawBoard } from './render.js';
+import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS } from './config.js';
+import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key, threatTiles } from './rules.js';
+import { drawBoard, drawUnitBody } from './render.js';
 import { sfx, setSound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -13,6 +13,16 @@ function rng() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 
 
 let state, view, missionIdx = 0, soundOn = true, busy = false, hardMode = false;
 let stats = { kills: 0, damage: 0, rounds: 1 };
+let threatOn = false, undoMove = null, slowmo = 0, tutorialDone = false;
+let progress = { stars: [0, 0, 0] };
+try {
+  const saved = JSON.parse(localStorage.getItem('ashen-banner-progress') || 'null');
+  if (saved && Array.isArray(saved.stars)) progress.stars = MISSIONS.map((_, i) => saved.stars[i] | 0);
+  tutorialDone = !!localStorage.getItem('ashen-banner-tutorial');
+} catch (e) { /* storage is optional */ }
+function saveProgress() {
+  try { localStorage.setItem('ashen-banner-progress', JSON.stringify(progress)); } catch (e) { /* optional */ }
+}
 
 function makeUnit(cls, name, x, y, side) {
   const c = CLASSES[cls];
@@ -24,8 +34,9 @@ function makeUnit(cls, name, x, y, side) {
 function newGame(idx) {
   missionIdx = idx;
   const m = MISSIONS[idx];
+  undoMove = null; slowmo = 0;
   state = {
-    map: m.map, round: 1, over: false,
+    map: m.map, round: 1, over: false, weather: m.weather,
     units: [
       ...m.allies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'ally')),
       ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
@@ -37,9 +48,12 @@ function newGame(idx) {
   stats = { kills: 0, damage: 0, rounds: 1 };
   view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
            path: null, targets: null, particles: [], floats: [], rings: [], slashes: [],
-           projectiles: [], shake: 0, active: null, mode: 'move' };
-  $('mission-line').textContent = m.name + [' — rout the Ashen Warband', ' — hold the chapel', ' — the last stand'][idx];
+           projectiles: [], barks: [], threat: null, shake: 0, active: null, mode: 'move' };
+  $('mission-line').textContent = m.name + [' — rout the Ashen Warband', ' — hold the chapel', ' — the last stand'][idx]
+    + ' · ' + m.weatherLabel;
   $('objective').textContent = m.objective + (hardMode ? ' · Hard' : '');
+  $('campaign').classList.add('hidden');
+  $('tutorial').classList.toggle('hidden', tutorialDone || !!SHOT);
   $('btn-mission').textContent = ['Mission II ▸', 'Mission III ▸', '◂ Mission I'][idx];
   $('overlay').classList.add('hidden');
   $('log').innerHTML = '';
@@ -70,19 +84,24 @@ function banner(text) {
   clearTimeout(banner._t); banner._t = setTimeout(() => b.classList.add('hidden'), SHOT ? 60000 : 1500);
 }
 
+function updateThreat() { view.threat = threatOn && !state.over ? threatTiles(state) : null; }
+
 function advance() {
   if (state.over) return;
+  undoMove = null;
   clearModes();
+  updateThreat();
   const next = order().find(u => !u.acted);
   if (!next) { state.round++; startRound(); return; }
   view.active = next;
   if (next.burn > 0 && next.hp > 0) { // burning ticks at the start of the victim's turn
     next.burn--;
-    const absorbed = Math.min(next.shield, 3); next.shield -= absorbed;
-    next.hp = Math.max(0, next.hp - (3 - absorbed));
-    addFloat(next, '🔥 -' + (3 - absorbed), '#ff8a3a', 19);
+    const burnDmg = state.weather === 'emberstorm' ? 4 : 3; // the storm feeds flames
+    const absorbed = Math.min(next.shield, burnDmg); next.shield -= absorbed;
+    next.hp = Math.max(0, next.hp - (burnDmg - absorbed));
+    addFloat(next, '🔥 -' + (burnDmg - absorbed), '#ff8a3a', 19);
     burst(next, '#ff8a3a', 10); sfx.burn();
-    log(`<b class="${next.side}">${next.name}</b> burns for <span class="dmg">${3 - absorbed}</span>.`);
+    log(`<b class="${next.side}">${next.name}</b> burns for <span class="dmg">${burnDmg - absorbed}</span>.`);
     if (next.hp <= 0) {
       addFloat(next, 'FALLEN', '#ff8a7a', 20); sfx.death();
       log(`<b class="${next.side}">${next.name}</b> burns away.`);
@@ -161,6 +180,8 @@ function refreshPanel() {
       [['ATK', c.atk], ['DEF', c.def], ['MOVE', c.move], ['RANGE', c.range[0] === c.range[1] ? c.range[0] : c.range.join('–')]]
       .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
     $('unit-ability').innerHTML = `<b>✦ ${c.ability}</b> — ${c.abilityText}`;
+    $('unit-quote').textContent = (PERSONALITIES[u.name] || {}).quote || '';
+    drawPortrait(u);
   }
   const mine = a && a.side === 'ally' && !busy && !state.over;
   $('btn-attack').disabled = !mine || !targetsInRange(a).length;
@@ -172,6 +193,25 @@ function refreshPanel() {
   }
   $('btn-wait').disabled = !mine;
   $('btn-end').disabled = !mine;
+  $('btn-undo').disabled = !(mine && undoMove && undoMove.unit === a);
+}
+
+// Painted portrait of the inspected unit, drawn with the same sprite art.
+let portraitKey = '';
+function drawPortrait(u) {
+  const k = u.name + '|' + u.cls + '|' + (u.enraged ? 1 : 0);
+  if (k === portraitKey) return;
+  portraitKey = k;
+  const pc = $('portrait'), p = pc.getContext('2d');
+  const c = CLASSES[u.cls];
+  const g = p.createRadialGradient(36, 26, 6, 36, 40, 52);
+  g.addColorStop(0, c.color); g.addColorStop(1, '#211a30');
+  p.clearRect(0, 0, 72, 72); p.fillStyle = g; p.fillRect(0, 0, 72, 72);
+  p.fillStyle = 'rgba(255,190,110,0.25)';
+  p.beginPath(); p.arc(14, 10, 16, 0, 7); p.fill();
+  p.save(); p.translate(36, 44); p.scale(0.82, 0.82); p.translate(-36, -44);
+  drawUnitBody(p, { ...u, x: 0, y: 0, shield: 0, burn: 0, slowed: false, stunned: false }, 36, 42, 900);
+  p.restore();
 }
 
 function log(html, cls = '') {
@@ -185,6 +225,15 @@ function log(html, cls = '') {
 function addFloat(u, text, color = '#ffd94a', size = 21) {
   view.floats.push({ x: (u.px ?? u.x * TILE + TILE / 2), y: (u.py ?? u.y * TILE + TILE / 2) - 46,
                      text, color, size, life: 1.4 });
+}
+// Battle barks: heroes (and Varg) comment on crits, kills, wounds and heals.
+function bark(u, kind) {
+  if (!u || u.hp <= 0 && kind !== 'kill') return;
+  const line = (PERSONALITIES[u.name] || {})[kind] || (GENERIC_BARKS[u.side] || {})[kind];
+  if (!line) return;
+  view.barks = view.barks.filter(b => b.unit !== u).slice(-1);
+  view.barks.push({ unit: u, side: u.side, text: line,
+                    x: u.px ?? u.x * TILE + TILE / 2, y: (u.py ?? u.y * TILE + TILE / 2) - 92, life: 2.2 });
 }
 function burst(u, color, n = 16) {
   const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
@@ -216,6 +265,7 @@ function maybeEnrage(u) {
   if (u.cls === 'warlord' && !u.enraged && u.hp > 0 && u.hp <= u.maxHp / 2) {
     u.enraged = true;
     banner('♛  Varg is ENRAGED!');
+    bark(u, 'enrage');
     addFloat(u, 'ENRAGED +3', '#ff5a4a', 22);
     ring(u, '#ff5a4a', 72); burst(u, '#e04a4a', 26);
     view.shake = Math.max(view.shake, 6); sfx.enrage();
@@ -286,13 +336,21 @@ function dealDamage(attacker, defender, opts = {}) {
   if (crit) ring(defender, '#ffb03a', 52);
   crit ? sfx.crit() : sfx.hit();
   log(`<b class="${attacker.side}">${attacker.name}</b> hits <b class="${defender.side}">${defender.name}</b> for <span class="dmg">${dmg}</span>${crit ? ' (critical!)' : ''}.`);
+  if (crit && defender.hp > 0) bark(attacker, 'crit');
   if (defender.hp <= 0) {
     burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
     addFloat(defender, 'FALLEN', '#ff8a7a', 20);
     log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
     if (attacker.side === 'ally') stats.kills++;
-    if (defender.cls === 'warlord') view.shake = Math.max(view.shake, 9);
-  } else maybeEnrage(defender);
+    bark(attacker, 'kill');
+    if (defender.cls === 'warlord') { // kill-cam: slow-mo + fanfare for the boss
+      view.shake = Math.max(view.shake, 9);
+      if (!SHOT) { slowmo = 1.15; sfx.fanfare(); banner('♛  Varg has fallen!'); }
+    }
+  } else {
+    maybeEnrage(defender);
+    if (defender.hp <= defender.maxHp * 0.35 && rng() < 0.75) bark(defender, 'hurt');
+  }
   return dmg;
 }
 
@@ -307,6 +365,10 @@ function checkEnd() {
   $('overlay-title').textContent = win ? 'VICTORY' : 'DEFEAT';
   const heroesUp = state.units.filter(u => u.side === 'ally' && u.hp > 0).length;
   const stars = win ? 1 + (heroesUp >= 4 ? 1 : 0) + (stats.rounds <= 6 ? 1 : 0) : 0;
+  if (win && stars > (progress.stars[missionIdx] || 0)) {
+    progress.stars[missionIdx] = stars; saveProgress();
+  }
+  view.threat = null; undoMove = null;
   $('overlay-stars').innerHTML = win
     ? [1, 2, 3].map(i => `<span class="star${i <= stars ? ' lit' : ''}" style="animation-delay:${0.25 + i * 0.3}s">★</span>`).join('') +
       `<div class="star-note">${['', 'A hard-won ford', 'A banner held high', 'A legend of the dusk'][stars]}${hardMode ? ' · Hard' : ''}</div>`
@@ -345,8 +407,15 @@ function enemyAct(u) {
 }
 
 // ---- player actions ----
+function dismissTutorial() {
+  if (tutorialDone) return;
+  tutorialDone = true;
+  $('tutorial').classList.add('hidden');
+  try { localStorage.setItem('ashen-banner-tutorial', '1'); } catch (e) { /* optional */ }
+}
+
 function playerAttack(target) {
-  const u = activeUnit(); busy = true; clearModes();
+  const u = activeUnit(); busy = true; clearModes(); undoMove = null; dismissTutorial();
   const bonus = u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0;
   if (bonus) log(`<b class="ally">${u.name}</b> charges — +6 damage!`);
   strike(u, target, () => {
@@ -357,13 +426,14 @@ function playerAttack(target) {
 }
 
 function playerAbility(tile) {
-  const u = activeUnit(); busy = true; clearModes(); u.abilityUsed = true;
+  const u = activeUnit(); busy = true; clearModes(); u.abilityUsed = true; undoMove = null; dismissTutorial();
   const at = (x, y) => unitAt(state, x, y);
   if (u.cls === 'cleric') {
     const t = at(tile.x, tile.y);
     const amt = Math.min(12, t.maxHp - t.hp); t.hp += amt; t.shield += 6;
     addFloat(t, '+' + amt, '#8fe388', 24); addFloat(t, '🛡 +6', '#a8d8ff', 17);
     rise(t, '#ffe9a8', 20); ring(t, '#8fe388', 46); sfx.heal(); setTimeout(() => sfx.shield(), 180);
+    bark(u, 'heal');
     log(`<b class="ally">${u.name}</b> mends <b class="ally">${t.name}</b> for <span class="dmg">${amt}</span> HP and shields them (+6).`);
   } else if (u.cls === 'knight') {
     const t = at(tile.x, tile.y);
@@ -469,11 +539,13 @@ canvas.addEventListener('click', e => {
   if (occ && occ.side === 'enemy' && targetsInRange(u).includes(occ)) { playerAttack(occ); return; }
   if (view.reachable && view.reachable.has(key(t.x, t.y)) && !(t.x === u.x && t.y === u.y)) {
     const node = view.reachable.get(key(t.x, t.y));
-    busy = true; clearModes(); sfx.move();
+    busy = true; clearModes(); sfx.move(); dismissTutorial();
+    undoMove = { unit: u, x: u.x, y: u.y, movedTiles: u.movedTiles };
     u.movedTiles = node.path.length - 1;
     animateMove(u, node.path, () => {
       busy = false;
       log(`<b class="ally">${u.name}</b> moves to the ${terrainAt(state, u.x, u.y).name.toLowerCase()}.`);
+      updateThreat();
       selectUnit(u);
       view.reachable = new Map([[key(u.x, u.y), { x: u.x, y: u.y, cost: 0, path: [key(u.x, u.y)] }]]);
       refreshPanel();
@@ -508,12 +580,64 @@ $('btn-difficulty').onclick = () => {
   newGame(missionIdx);
 };
 $('btn-sound').onclick = () => { soundOn = !soundOn; setSound(soundOn); $('btn-sound').textContent = soundOn ? '♪ On' : '♪ Off'; };
+$('btn-undo').onclick = () => {
+  const u = activeUnit();
+  if (!undoMove || busy || !u || undoMove.unit !== u || u.side !== 'ally') return;
+  u.x = undoMove.x; u.y = undoMove.y; u.movedTiles = undoMove.movedTiles;
+  u.px = u.py = null; undoMove = null; sfx.select();
+  log(`<b class="ally">${u.name}</b> steps back — move undone.`, 'sys');
+  updateThreat(); selectUnit(u);
+};
+function toggleThreat() {
+  threatOn = !threatOn;
+  $('btn-threat').classList.toggle('armed', threatOn);
+  updateThreat(); sfx.select();
+  if (threatOn) log('⚠ Hatched tiles: every foe could strike there next turn.', 'sys');
+}
+$('btn-threat').onclick = toggleThreat;
+$('btn-tutorial-ok').onclick = dismissTutorial;
+
+// ---- campaign map: pick a mission, stars persist between visits ----
+function openCampaign() {
+  const wrap = $('campaign-nodes'); wrap.innerHTML = '';
+  MISSIONS.forEach((m, i) => {
+    const b = document.createElement('button');
+    b.className = 'campaign-node' + (i === missionIdx ? ' sel' : '');
+    b.style.left = m.mapPos[0] + '%'; b.style.top = m.mapPos[1] + '%';
+    const stars = [1, 2, 3].map(n => `<span class="${n <= (progress.stars[i] || 0) ? 'lit' : ''}">★</span>`).join('');
+    b.innerHTML = `<div class="node-sigil">${['⚑', '✚', '♛'][i]}</div>
+      <div class="node-name">${m.short}</div>
+      <div class="node-stars">${stars}</div>
+      <div class="node-weather">${m.weatherLabel}</div>`;
+    const show = () => {
+      wrap.querySelectorAll('.campaign-node').forEach(n => n.classList.remove('sel'));
+      b.classList.add('sel');
+      $('campaign-detail').innerHTML =
+        `<b>${m.name}</b> — ${m.blurb}<br>${m.objective.replace('Objective: ', '')} · click again to march.`;
+    };
+    b.onmouseenter = show;
+    b.onclick = () => {
+      if (b.classList.contains('sel') && b.dataset.armed) { newGame(i); return; }
+      show(); b.dataset.armed = '1';
+      setTimeout(() => { delete b.dataset.armed; }, 4000);
+    };
+    wrap.appendChild(b);
+  });
+  $('campaign-detail').innerHTML =
+    `<b>${MISSIONS[missionIdx].name}</b> — ${MISSIONS[missionIdx].blurb}`;
+  $('campaign').classList.remove('hidden');
+}
+$('btn-campaign').onclick = openCampaign;
+$('btn-campaign-close').onclick = () => $('campaign').classList.add('hidden');
+$('campaign').addEventListener('click', e => { if (e.target === $('campaign')) $('campaign').classList.add('hidden'); });
 
 document.addEventListener('keydown', e => {
   const u = activeUnit();
   if (e.key === 'Tab') { e.preventDefault(); if (u) { view.inspect = u; refreshPanel(); } }
   else if ((e.key === 'a' || e.key === 'A') && !$('btn-attack').disabled) $('btn-attack').click();
   else if ((e.key === 'q' || e.key === 'Q') && !$('btn-ability').disabled) $('btn-ability').click();
+  else if ((e.key === 'u' || e.key === 'U') && !$('btn-undo').disabled) $('btn-undo').click();
+  else if (e.key === 't' || e.key === 'T') toggleThreat();
   else if (e.key === ' ' && !$('btn-wait').disabled) { e.preventDefault(); $('btn-wait').click(); }
   else if (e.key === 'Escape' && u && u.side === 'ally' && !busy) selectUnit(u);
 });
@@ -550,6 +674,8 @@ function stageShot(kind) {
     rise(byName('Sister Pell'), '#ffe9a8', 10);
     log('<b class="ally">Ser Bram</b> flanks <b class="enemy">Mog</b> — +3 damage!');
     log('<b class="enemy">Mog</b> is 🔥 burning.');
+    threatOn = true; $('btn-threat').classList.add('armed'); updateThreat();
+    bark(u, 'crit');
   } else if (kind === 'combat') {
     const u = byName('Odo');
     view.active = u; busy = false; selectUnit(u);
@@ -565,6 +691,7 @@ function stageShot(kind) {
     view.projectiles.push({ x0: 3 * TILE + 36, y0: 5 * TILE + 30, x1: 7 * TILE + 36, y1: 4 * TILE + 30,
       t: 0.62, dur: 99, kind: 'orb', color: '#ff9a3a' });
     banner('✦  Fireball!');
+    bark(u, 'crit');
     view.inspect = u;
   } else if (kind === 'ability') {
     const u = byName('Tamsin');
@@ -583,6 +710,7 @@ function stageShot(kind) {
     view.projectiles.push({ x0: 4 * TILE + 36, y0: 2 * TILE + 30, x1: 9 * TILE + 36, y1: 3 * TILE + 30,
       t: 0.55, dur: 99, kind: 'arrow', color: '#f3e9d2' });
     banner('➶  Volley!');
+    bark(u, 'crit');
     log('<b class="ally">Sister Pell</b> mends <b class="ally">Wren</b> for <span class="dmg">6</span> HP.');
   } else if (kind === 'victory') {
     for (const e of state.units) if (e.side === 'enemy') e.hp = 0;
@@ -598,7 +726,9 @@ if (SHOT) { busy = false; $('banner').classList.add('hidden'); stageShot(SHOT); 
 let last = performance.now();
 function frame(now) {
   view.time = now;
-  const dt = Math.min(0.05, (now - last) / 1000) * (SHOT ? 0.1 : 1); last = now;
+  const rawDt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (slowmo > 0) slowmo -= rawDt; // boss kill-cam
+  const dt = rawDt * (SHOT ? 0.1 : slowmo > 0 ? 0.28 : 1);
   for (const p of view.particles) { p.x += p.vx * dt; p.y += p.vy * dt; if (!p.streak) p.vy += 260 * dt; p.life -= dt; }
   view.particles = view.particles.filter(p => p.life > 0);
   for (const r of view.rings) { r.life -= dt * 1.9; r.r += (r.maxR - r.r) * dt * 7; }
@@ -607,6 +737,8 @@ function frame(now) {
   view.slashes = view.slashes.filter(s => s.life > 0);
   for (const f of view.floats) { f.y -= 34 * dt; f.life -= dt; }
   view.floats = view.floats.filter(f => f.life > 0);
+  for (const b of view.barks || []) b.life -= dt;
+  view.barks = (view.barks || []).filter(b => b.life > 0);
   for (const u of state.units) {
     if (u.flash > 0) u.flash--;
     if (u.lunge) { u.lunge.t += dt * 5.2; if (u.lunge.t >= 1) u.lunge = null; }

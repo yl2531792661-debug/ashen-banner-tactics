@@ -22,8 +22,10 @@
       <div id="phase-label">Your move</div>
     </div>
     <div class="top-actions">
+      <button id="btn-campaign" title="Campaign map — pick a mission">🗺 Campaign</button>
       <button id="btn-mission" title="Switch mission">Mission II ▸</button>
       <button id="btn-difficulty" title="Toggle difficulty (restarts mission)">⚔ Normal</button>
+      <button id="btn-threat" title="Toggle enemy threat range (T)">⚠ Threat</button>
       <button id="btn-sound" title="Toggle sound">♪ On</button>
       <button id="btn-restart" title="Restart mission">↺ Restart</button>
     </div>
@@ -34,6 +36,13 @@
       <canvas id="board" width="864" height="648"></canvas>
       <div id="banner" class="hidden"></div>
       <div id="forecast" class="hidden"></div>
+      <div id="tutorial" class="hidden">
+        <b>⚑ First orders</b>
+        <p>Blue tiles: move the highlighted hero. Click a red foe to attack —
+        stand an ally beside them first to <b>flank</b> (+3 damage).
+        Press <b>T</b> to see enemy threat, <b>U</b> to undo a move.</p>
+        <button id="btn-tutorial-ok">To battle ▸</button>
+      </div>
     </section>
 
     <aside id="panel">
@@ -43,8 +52,14 @@
       </div>
 
       <div class="panel-block" id="unit-block">
-        <h2 id="unit-name">Select a unit</h2>
-        <div id="unit-sub">Click the highlighted unit, or press Tab</div>
+        <div id="unit-head">
+          <canvas id="portrait" width="72" height="72" title="Hero portrait"></canvas>
+          <div id="unit-titles">
+            <h2 id="unit-name">Select a unit</h2>
+            <div id="unit-sub">Click the highlighted unit, or press Tab</div>
+            <div id="unit-quote"></div>
+          </div>
+        </div>
         <div id="hp-row"><div id="hp-bar"><div id="hp-fill"></div></div><span id="hp-text"></span></div>
         <div id="unit-stats"></div>
         <div id="unit-status"></div>
@@ -57,7 +72,10 @@
           <button id="btn-ability" class="act">✦ Ability</button>
           <button id="btn-wait" class="act">⧗ Wait</button>
         </div>
-        <button id="btn-end" class="act end">End unit's turn ▸</button>
+        <div class="btn-row">
+          <button id="btn-undo" class="act" title="Undo this unit's move (U)">↩ Undo move</button>
+          <button id="btn-end" class="act end">End turn ▸</button>
+        </div>
         <p id="hint">Blue: move · Red: attack · Flank a foe (+3 dmg, +10 hit) · Forest, hills &amp; forts grant defence · Fire burns, arrows slow, mend shields.</p>
       </div>
 
@@ -73,11 +91,29 @@
     <span><b>Tab</b> next unit</span>
     <span><b>A</b> attack mode</span>
     <span><b>Q</b> ability</span>
+    <span><b>U</b> undo move</span>
+    <span><b>T</b> threat range</span>
     <span><b>Space</b> wait</span>
     <span><b>Esc</b> cancel</span>
     <span class="spacer"></span>
     <span id="objective">Objective: defeat Warlord Varg and his warband</span>
   </footer>
+
+  <div id="campaign" class="hidden">
+    <div id="campaign-card">
+      <h2>⚑ The Ashen Campaign</h2>
+      <p class="campaign-sub">Three battles for the river valley. Stars are kept between visits.</p>
+      <div id="campaign-map">
+        <svg id="campaign-path" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M16,70 C30,58 36,52 48,44 C62,35 72,28 82,20" fill="none"
+                stroke="rgba(232,180,74,.75)" stroke-width="0.7" stroke-dasharray="2.2 1.8" stroke-linecap="round"/>
+        </svg>
+        <div id="campaign-nodes"></div>
+      </div>
+      <div id="campaign-detail"></div>
+      <button id="btn-campaign-close" class="act big">Back to battle</button>
+    </div>
+  </div>
 
   <div id="overlay" class="hidden">
     <div id="overlay-card">

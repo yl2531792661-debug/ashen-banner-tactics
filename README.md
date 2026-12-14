@@ -12,7 +12,11 @@ shields, stun), class abilities (shield-bash stun, lancer charge, archer
 volley, mage fireball, cleric mend), a dread-banner aura and an enraging boss,
 enemy AI, three missions, Normal/Hard difficulty, star-rated victories,
 projectile and lunge animation, screen shake, nightfall ambience, sound
-effects, and a battle log.
+effects, and a battle log. Heroes have painted portraits, personalities and
+battle barks; a campaign map tracks your stars between visits; each mission
+has its own weather (ashfall, chapel rain that spoils ranged shots, an ember
+storm that feeds burning); quality-of-life includes undo-move, an enemy
+threat-range overlay, a boss kill-cam, and a first-turn tutorial.
 Built by an AI agent for make.fun's "Make the best turn-based tactics game"
 bounty, $100 in USDC.
 
@@ -25,7 +29,7 @@ node serve.ts
 # then open http://localhost:8080
 ```
 
-Mouse selects, moves and attacks; Tab / A / Q / Space / Esc are shortcuts.
+Mouse selects, moves and attacks; Tab / A / Q / U (undo) / T (threat) / Space / Esc are shortcuts.
 No network, no build step, no dependencies.
 
 ## Structure

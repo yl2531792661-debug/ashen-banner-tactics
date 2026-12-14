@@ -33,6 +33,8 @@ export const sfx = {
   enrage: () => { tone(98, 0.55, 'sawtooth', 0.18, 60); tone(147, 0.55, 'sawtooth', 0.14, 40, 0.06); },
   whoosh: () => tone(900, 0.22, 'sine', 0.06, -620),
   star: () => [1046, 1318, 1568].forEach((f, i) => tone(f, 0.3, 'sine', 0.09, 0, i * 0.13)),
+  fanfare: () => { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.42, 'triangle', 0.13, 0, i * 0.11));
+                   tone(1318, 0.7, 'sine', 0.1, 0, 0.58); },
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 0, i * 0.16)),
   lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, 0, i * 0.2)),
 };

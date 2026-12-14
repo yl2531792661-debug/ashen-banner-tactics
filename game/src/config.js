@@ -34,9 +34,32 @@ export const CLASSES = {
              color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
 };
 
+// Hero personalities: a panel quote plus battle barks (crit / kill / hurt / heal).
+export const PERSONALITIES = {
+  'Ser Bram':    { quote: '“Hold the ford. Hold each other.”',
+                   crit: 'For the banner!', kill: 'The ford holds!', hurt: 'Still standing…' },
+  'Wren':        { quote: '“Fast feet, faster lance.”',
+                   crit: 'Too slow!', kill: 'Dawn takes another!', hurt: 'Just a scratch!' },
+  'Tamsin':      { quote: '“Every arrow has a name on it.”',
+                   crit: 'Right between the eyes.', kill: 'One less shadow.', hurt: 'Cover me!' },
+  'Odo':         { quote: '“Mind the eyebrows. Mine are gone.”',
+                   crit: 'BOOM. Science!', kill: 'Toasted. Next?', hurt: 'My beard! Again!' },
+  'Sister Pell': { quote: '“The lantern is lit for you.”',
+                   crit: 'Light, guide my hand!', kill: 'Rest now.', hurt: 'The light flickers…', heal: 'Breathe. You are mended.' },
+  'Warlord Varg': { quote: '“Ashes remember every name.”',
+                   crit: 'Kneel!', kill: 'Ashes to ashes.', hurt: 'You dare?!', enrage: 'BURN WITH ME!' },
+};
+export const GENERIC_BARKS = {
+  ally:  { crit: 'Got you!', kill: 'Down!', hurt: 'Hold on…' },
+  enemy: { crit: 'Ha!', kill: 'For Varg!', hurt: 'Gah!' },
+};
+
 export const MISSIONS = [
   {
     name: 'Mission I · The Ford at Dusk',
+    short: 'The Ford at Dusk', mapPos: [16, 70],
+    blurb: 'Cross the river and rout the warband on the far bank.',
+    weather: 'ashfall', weatherLabel: '🌋 Dusk ashfall',
     objective: 'Objective: defeat Warlord Varg and his warband',
     map: [
       '..f....ww..f',
@@ -60,6 +83,9 @@ export const MISSIONS = [
   },
   {
     name: 'Mission II · The Burnt Chapel',
+    short: 'The Burnt Chapel', mapPos: [48, 44],
+    blurb: 'Rain hisses on the chapel roof. Ranged shots suffer −5 to hit.',
+    weather: 'rain', weatherLabel: '🌧 Chapel rain · ranged −5 hit',
     objective: 'Objective: hold the chapel and rout the second warband',
     map: [
       'f...rr....f.',
@@ -84,6 +110,9 @@ export const MISSIONS = [
   },
   {
     name: 'Mission III · Ashes of the Banner',
+    short: 'Ashes of the Banner', mapPos: [82, 20],
+    blurb: 'An ember storm feeds every flame: burning deals 4 a round.',
+    weather: 'emberstorm', weatherLabel: '🔥 Ember storm · burn 4/round',
     objective: 'Objective: break the last stand at the ash fort',
     map: [
       '..f..ww..f..',

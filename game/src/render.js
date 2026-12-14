@@ -222,7 +222,7 @@ const CLASS_ICON = {
   brute: '✕', skirm: '»', hexer: '☾', slinger: '●', warlord: '♛',
 };
 
-function drawUnitBody(ctx, u, cx, cy, time) {
+export function drawUnitBody(ctx, u, cx, cy, time) {
   const c = CLASSES[u.cls];
   const boss = !!c.boss;
   const S = boss ? 1.34 : 1.16; // sprite scale — units must read at a glance
@@ -428,6 +428,22 @@ export function drawBoard(ctx, state, view) {
   }
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) drawTile(ctx, state, x, y, time);
 
+  // enemy threat range: hatched red tiles any foe could strike next turn
+  if (view.threat) {
+    ctx.save();
+    for (const k of view.threat) {
+      const [tx, ty] = k.split(',').map(Number);
+      const px = tx * TILE, py = ty * TILE;
+      ctx.fillStyle = 'rgba(224,58,58,0.11)';
+      ctx.beginPath(); ctx.roundRect(px + 3, py + 3, TILE - 6, TILE - 6, 8); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,92,74,0.20)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(px + 4, py + 4, TILE - 8, TILE - 8, 7); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,110,90,0.75)';
+      ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText('⚠', px + TILE - 12, py + 16);
+    }
+    ctx.restore();
+  }
   if (view.reachable) overlayTiles(ctx, [...view.reachable.values()], 'rgba(74,155,232,0.30)', 'rgba(160,212,255,0.85)', time);
   if (view.attackTiles) overlayTiles(ctx, view.attackTiles, 'rgba(224,74,74,0.22)', 'rgba(255,150,130,0.5)', time, true);
   if (view.abilityTiles) overlayTiles(ctx, view.abilityTiles, 'rgba(232,180,74,0.28)', 'rgba(255,224,150,0.9)', time);
@@ -622,6 +638,50 @@ export function drawBoard(ctx, state, view) {
     ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
   }
   ctx.globalAlpha = 1;
+  // battle barks: little speech bubbles with a tail
+  for (const b of view.barks || []) {
+    const age = 2.2 - b.life;
+    const pop = age < 0.18 ? 0.55 + age / 0.18 * 0.45 : 1;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.life));
+    ctx.translate(b.x, b.y - age * 7); ctx.scale(pop, pop);
+    ctx.font = 'italic bold 14.5px Georgia';
+    const w = ctx.measureText(b.text).width + 22;
+    const bx = Math.max(-b.x + w / 2 + 4, Math.min(W - b.x - w / 2 - 4, 0));
+    ctx.fillStyle = b.side === 'ally' ? 'rgba(248,242,222,0.96)' : 'rgba(46,20,22,0.94)';
+    ctx.strokeStyle = b.side === 'ally' ? 'rgba(150,110,50,0.9)' : 'rgba(255,130,110,0.8)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(bx - w / 2, -17, w, 30, 13); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-6, 11); ctx.lineTo(0, 24); ctx.lineTo(7, 11); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = b.side === 'ally' ? '#3a2a18' : '#ffd9d0';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.text, bx, 3.5);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+
+  // mission weather: chapel rain streaks / a fiercer ember storm
+  if (state.weather === 'rain') {
+    ctx.strokeStyle = 'rgba(180,215,255,0.42)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 90; i++) {
+      const rx = ((hash(i, 21, 1) * (W + 120) + time / 2.6) % (W + 120)) - 60;
+      const ry = ((hash(i, 21, 2) * H + time / 1.15) % H);
+      ctx.moveTo(rx, ry); ctx.lineTo(rx - 5, ry + 17);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(70,100,150,0.10)'; ctx.fillRect(0, 0, W, H);
+  } else if (state.weather === 'emberstorm') {
+    for (let i = 0; i < 46; i++) {
+      const ex = ((hash(i, 31, 1) * W + time / 22 * (0.7 + hash(i, 31, 2))) % W);
+      const ey = H - ((hash(i, 31, 3) * H + time / 34 * (0.6 + hash(i, 31, 4))) % H);
+      const tw = 0.4 + 0.6 * Math.abs(Math.sin(time / 380 + i * 1.9));
+      ctx.fillStyle = `rgba(255,${140 + Math.round(hash(i, 31, 5) * 70)},70,${tw})`;
+      ctx.beginPath(); ctx.arc(ex, ey, 1.7 + hash(i, 31, 6) * 2.2, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(224,90,40,0.07)'; ctx.fillRect(0, 0, W, H);
+  }
 
   // drifting dusk embers across the whole field
   for (let i = 0; i < 26; i++) {
