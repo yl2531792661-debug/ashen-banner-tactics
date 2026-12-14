@@ -14,13 +14,13 @@ export const TERRAIN = {
 // v10 abstract poster palette: flat, saturated colour fields per class.
 export const CLASSES = {
   knight:  { label: 'Banner Knight', hp: 30, atk: 11, def: 6, move: 4, range: [1, 1], speed: 6, hit: 88,
-             color: '#245bff', dark: '#12306e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn. Bram gains a 5-point shield.' },
+             color: '#245bff', dark: '#12306e', ability: 'Shield Bash', abilityText: 'Strike, stun and PUSH the target 1 tile (crashing into a wall, river or unit deals +4). Bram gains a 5-point shield.' },
   lancer:  { label: 'Dawn Lancer', hp: 24, atk: 10, def: 4, move: 6, range: [1, 1], speed: 9, hit: 90,
-             color: '#00c2b8', dark: '#04665f', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage.' },
+             color: '#00c2b8', dark: '#04665f', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage and PUSHES the target 1 tile (crash = +4).' },
   archer:  { label: 'Yew Archer', hp: 20, atk: 9, def: 3, move: 4, range: [2, 3], speed: 8, hit: 92,
              color: '#3fae2a', dark: '#1c5413', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage and slow survivors (−2 move).' },
   mage:    { label: 'Ember Mage', hp: 18, atk: 12, def: 2, move: 4, range: [1, 2], speed: 7, hit: 86,
-             color: '#7b2ff7', dark: '#3d1478', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage and set survivors burning (3/round, 2 rounds).' },
+             color: '#7b2ff7', dark: '#3d1478', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours, knock the centre foe back, set survivors burning — and IGNITE pinewood: fire spreads, burns anyone standing in it, then leaves rubble.' },
   cleric:  { label: 'Lantern Cleric', hp: 21, atk: 7, def: 3, move: 4, range: [1, 2], speed: 7, hit: 90,
              color: '#ffb800', dark: '#8a5f00', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles and wrap them in a 6-point shield.' },
   brute:   { label: 'Ash Brute', hp: 34, atk: 12, def: 5, move: 3, range: [1, 1], speed: 4, hit: 80,
@@ -33,6 +33,10 @@ export const CLASSES = {
              color: '#c98a2d', dark: '#5e3d0e', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
   warlord: { label: 'Dread Warlord', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
              color: '#8c1020', dark: '#2e050b', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
+  cultist: { label: 'Ash Cultist', hp: 18, atk: 6, def: 2, move: 4, range: [1, 2], speed: 6, hit: 85,
+             color: '#d81159', dark: '#5e0a2a', ability: 'Ashen Rite', abilityText: 'Instead of attacking, mends the most wounded warband ally within 3 tiles for 8 HP. Kill her first — the green arrow shows her patient.' },
+  imp:     { label: 'Ember Imp', hp: 12, atk: 8, def: 1, move: 6, range: [1, 1], speed: 11, hit: 88,
+             color: '#ff9505', dark: '#7a4200', ability: 'Living Bomb', abilityText: 'EXPLODES on death: 5 damage to every adjacent unit, friend or foe. Finish it from range — or shove it into its own warband.' },
 };
 
 // Weapon arms (original rock-paper-scissors, inspired by classic tactics):
@@ -41,6 +45,7 @@ export const CLASSES = {
 export const WEAPONS = {
   knight: 'sword', lancer: 'lance', archer: 'bow', mage: 'tome', cleric: 'staff',
   brute: 'axe', skirm: 'sword', hexer: 'tome', slinger: 'bow', warlord: 'axe',
+  cultist: 'staff', imp: 'sword',
 };
 export const WEAPON_BEATS = { sword: 'axe', axe: 'lance', lance: 'sword', bow: 'tome', tome: 'staff', staff: 'bow' };
 export const WEAPON_ICON = { sword: '🗡', axe: '🪓', lance: '➤', bow: '➶', tome: '📖', staff: '✚' };
@@ -121,6 +126,14 @@ export const CLASS_FACES = {
     { skin: '#a8703f', hair: '#14100c', style: 'mohawk', beard: 'stubble', expr: 'sly', eyes: '#3a2a18', mask: 'cloth', earring: true, brow: 'light' },
     { skin: '#e0b088', hair: '#6e4a26', style: 'ponytail', beard: 'none', expr: 'grin', eyes: '#2e5a7d', freckles: true, brow: 'light' },
   ],
+  cultist: [
+    { skin: '#d8c8bc', hair: '#3a0a1e', style: 'long', beard: 'none', expr: 'gentle', eyes: '#d81159', glowEye: true, brow: 'soft' },
+    { skin: '#b89a88', hair: '#14100c', style: 'bun', beard: 'none', expr: 'sly', eyes: '#7a1030', mask: 'half', brow: 'arched' },
+  ],
+  imp: [
+    { skin: '#ffb03a', hair: '#ff4d00', style: 'wild', beard: 'none', expr: 'wild', eyes: '#ff2e1e', glowEye: true, brow: 'heavy' },
+    { skin: '#ff8a3a', hair: '#c22e00', style: 'mohawk', beard: 'none', expr: 'grin', eyes: '#ffe27a', glowEye: true, brow: 'light' },
+  ],
 };
 export function faceFor(u) {
   if (FACES[u.name]) return FACES[u.name];
@@ -166,9 +179,10 @@ export const MISSIONS = [
   {
     name: 'Mission II · The Burnt Chapel',
     short: 'The Burnt Chapel', mapPos: [48, 44],
-    blurb: 'Rain hisses on the chapel roof. Ranged shots suffer −5 to hit.',
+    blurb: 'Rain hisses on the chapel roof. Hold the chapel fort for 3 rounds — or rout them all. Ranged shots suffer −5 to hit.',
     weather: 'rain', weatherLabel: '🌧 Chapel rain · ranged −5 hit',
-    objective: 'Objective: hold the chapel and rout the second warband',
+    objective: 'Objective: HOLD the chapel fort 3 rounds (hero on a fort tile) or rout the warband',
+    hold: { need: 3 },
     map: [
       'f...rr....f.',
       '..f.FF..h...',
@@ -186,7 +200,7 @@ export const MISSIONS = [
     ],
     enemies: [
       ['skirm', 'Nix', 9, 1], ['skirm', 'Fenn', 10, 6], ['brute', 'Ugg', 8, 4],
-      ['hexer', 'Morra', 11, 3], ['slinger', 'Titch', 11, 7], ['brute', 'Brog', 9, 7],
+      ['hexer', 'Morra', 11, 3], ['cultist', 'Ashmother', 11, 7], ['brute', 'Brog', 9, 7],
       ['warlord', 'Warlord Varg', 11, 5],
     ],
   },
@@ -212,9 +226,9 @@ export const MISSIONS = [
       ['mage', 'Odo', 1, 4], ['cleric', 'Sister Pell', 1, 6],
     ],
     enemies: [
-      ['skirm', 'Ash', 8, 2], ['skirm', 'Cinder', 8, 6], ['brute', 'Ghor', 9, 4],
-      ['hexer', 'Sable', 11, 2], ['slinger', 'Rook', 11, 7], ['brute', 'Vex', 9, 5],
-      ['hexer', 'Morra', 10, 6], ['warlord', 'Warlord Varg', 10, 4],
+      ['skirm', 'Ash', 8, 2], ['imp', 'Emberkin', 8, 6], ['brute', 'Ghor', 9, 4],
+      ['hexer', 'Sable', 11, 2], ['imp', 'Cindermite', 11, 7], ['brute', 'Vex', 9, 5],
+      ['cultist', 'Ashmother', 10, 6], ['warlord', 'Warlord Varg', 10, 4],
     ],
   },
 ];

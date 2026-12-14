@@ -100,6 +100,17 @@ function drawTile(ctx, state, x, y, time) {
     poly(ctx, [[px + 36, py + 4], [px + 56, py + 9 + wv], [px + 36, py + 15]], PAL.ember, PAL.ink, 2);
     disc(ctx, cx, cy - 2, 5, PAL.gold, null);
   }
+  if (state.fires && state.fires[key(x, y)]) { // burning pinewood: ember triangles, scorch, FIRE tag
+    ctx.fillStyle = 'rgba(16,16,20,0.55)'; ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+    for (let i = 0; i < 5; i++) {
+      const fx = px + 12 + i * 12, fh = (22 + hash(x, y, i + 50) * 20) * (1 + Math.sin(time / 150 + i * 1.7 + x) * 0.16);
+      poly(ctx, [[fx - 8, py + TILE - 8], [fx, py + TILE - 8 - fh], [fx + 8, py + TILE - 8]],
+           i % 2 ? PAL.ember : PAL.gold, PAL.ink, 2);
+    }
+    ctx.font = `900 10px ${FONT}`; ctx.textAlign = 'center';
+    ctx.fillStyle = PAL.ink; ctx.fillRect(px + 3, py + 3, 34, 14);
+    ctx.fillStyle = PAL.gold; ctx.fillText('🔥FIRE', px + 20, py + 14);
+  }
   // hard black grid — the poster frame
   ctx.strokeStyle = 'rgba(16,16,20,0.75)'; ctx.lineWidth = 2;
   ctx.strokeRect(px + 1, py + 1, TILE - 2, TILE - 2);
@@ -125,6 +136,7 @@ function drawTree(ctx, cx, cy, s, time) {
 const CLASS_ICON = {
   knight: '⚑', lancer: '➤', archer: '➶', mage: '✦', cleric: '✚',
   brute: '✕', skirm: '»', hexer: '☾', slinger: '●', warlord: '♛',
+  cultist: '✙', imp: '✸',
 };
 
 // ---- abstract heads -------------------------------------------------------
@@ -225,6 +237,17 @@ function drawHead(ctx, u, cx, cy, r, time) {
     ctx.strokeStyle = PAL.gold; ctx.lineWidth = 2.4;
     ctx.beginPath(); ctx.arc(0, -1, 12.6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
     disc(ctx, 0, -13.4, 3, PAL.ember, PAL.ink, 1.8);
+  } else if (u.cls === 'cultist') { // ash hood + magenta cross brand
+    poly(ctx, [[-14, 2], [-10, -14], [0, -19], [10, -14], [14, 2], [8, -5], [-8, -5]],
+         c.dark, PAL.ink, 2.4);
+    ctx.fillStyle = '#ff5fa2';
+    ctx.fillRect(-1.6, -17, 3.2, 9); ctx.fillRect(-4.4, -14.4, 8.8, 3);
+  } else if (u.cls === 'imp') { // ember horns, flame crest
+    poly(ctx, [[-11, -8], [-18, -20], [-5, -13]], PAL.ink, null);
+    poly(ctx, [[11, -8], [18, -20], [5, -13]], PAL.ink, null);
+    const fl = 1 + Math.sin(time / 180 + u.x) * 0.14;
+    poly(ctx, [[-6, -11], [0, -24 * fl], [6, -11]], PAL.ember, PAL.ink, 2);
+    poly(ctx, [[-3, -11], [0, -18 * fl], [3, -11]], PAL.gold, null);
   } else if (f.style === 'mohawk') {
     for (let i = -2; i <= 2; i++)
       poly(ctx, [[i * 4.4 - 2.4, -10], [i * 4.4, -21 - (2 - Math.abs(i)) * 2], [i * 4.4 + 2.4, -10]],
@@ -399,6 +422,25 @@ function drawWeapon(ctx, u, cx, cy, time) {
       if (u.cls === 'warlord') disc(ctx, 17, -2, 3.2, PAL.ember, null);
       break;
     }
+    case 'cultist': { // ash censer staff: black rod, magenta cross orb
+      ctx.strokeStyle = PAL.ink; ctx.lineWidth = 4.4;
+      ctx.beginPath(); ctx.moveTo(15, 26); ctx.lineTo(20, -24); ctx.stroke();
+      const pulse = 1 + Math.sin(time / 360 + u.x) * 0.1;
+      disc(ctx, 21, -30, 9 * pulse, '#ff5fa2', PAL.ink, 2.6);
+      ctx.fillStyle = PAL.paper;
+      ctx.fillRect(19.4, -36, 3.2, 12); ctx.fillRect(15, -32.6, 12, 3.2);
+      ctx.strokeStyle = PAL.gold; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(21, -30, 14, time / 800, time / 800 + 4); ctx.stroke();
+      break;
+    }
+    case 'imp': { // living bomb: ember flame orb, sparking fuse
+      const pulse = 1 + Math.sin(time / 160 + u.x * 2) * 0.16;
+      poly(ctx, [[16, -8], [24, -30 * pulse], [30, -14], [34, -26], [34, -4], [24, 4]],
+           PAL.ember, PAL.ink, 2.6);
+      poly(ctx, [[21, -8], [26, -20 * pulse], [30, -8]], PAL.gold, null);
+      disc(ctx, 26, -34 * pulse, 3, PAL.paper, null);
+      break;
+    }
     case 'skirm': { // fang dagger, two slashes
       poly(ctx, [[13, 8], [30, -14], [32, -2], [19, 12]], PAL.paper, PAL.ink, 2.6);
       ctx.fillStyle = PAL.ink; ctx.fillRect(9, 8, 10, 4.6);
@@ -423,6 +465,8 @@ const TORSO = {
   hexer:   [[-12, 26], [-7, -10], [0, -15], [7, -10], [12, 26]],
   slinger: [[-11, 26], [-12, -3], [-5, -11], [6, -11], [12, -1], [11, 26]],
   warlord: [[-19, 26], [-18, -5], [-9, -12], [9, -12], [18, -5], [19, 26]],
+  cultist: [[-15, 26], [-9, -9], [0, -14], [9, -9], [15, 26]],
+  imp:     [[0, 24], [-12, 8], [-7, -7], [7, -7], [12, 8]],
 };
 
 export function drawUnitBody(ctx, u, cx, cy, time, opts = {}) {
@@ -613,7 +657,7 @@ export function drawBoard(ctx, state, view) {
       ctx.setLineDash([8, 7]); ctx.lineDashOffset = -time / 34;
       ctx.beginPath(); ctx.moveTo(ex, ey);
       ctx.quadraticCurveTo((ex + tx) / 2, Math.min(ey, ty) - 34, tx, ty); ctx.stroke();
-      ctx.strokeStyle = urgent ? '#ff1e1e' : PAL.enemy;
+      ctx.strokeStyle = it.heal ? '#1fae54' : urgent ? '#ff1e1e' : PAL.enemy;
       ctx.lineWidth = urgent ? 4.6 : 3.8;
       ctx.setLineDash([8, 7]); ctx.lineDashOffset = -time / 34;
       ctx.beginPath(); ctx.moveTo(ex, ey);
@@ -623,17 +667,17 @@ export function drawBoard(ctx, state, view) {
       poly(ctx, [[tx + Math.cos(ang) * 5, ty + Math.sin(ang) * 5],
                  [tx + Math.cos(ang + 2.6) * 15, ty + Math.sin(ang + 2.6) * 15],
                  [tx + Math.cos(ang - 2.6) * 15, ty + Math.sin(ang - 2.6) * 15]],
-           urgent ? '#ff1e1e' : PAL.enemy, PAL.ink, 2);
+           it.heal ? '#1fae54' : urgent ? '#ff1e1e' : PAL.enemy, PAL.ink, 2);
       const gx = it.dest.x * TILE + 36, gy = it.dest.y * TILE + 50;
-      ctx.strokeStyle = PAL.enemy; ctx.lineWidth = 3;
+      ctx.strokeStyle = it.heal ? '#1fae54' : PAL.enemy; ctx.lineWidth = 3;
       ctx.setLineDash([5, 5]);
       ctx.beginPath(); ctx.ellipse(gx, gy, 25, 9.5, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
-      const label = (urgent ? '☠ ' : '⚔ ') + it.dmg;
+      const label = it.heal ? '✙ +' + it.dmg : (urgent ? '☠ ' : '⚔ ') + it.dmg;
       ctx.font = `900 14px ${FONT}`; ctx.textAlign = 'center';
       const bw = ctx.measureText(label).width + 16;
       const pulse = urgent ? 1 + Math.sin(time / 180) * 0.09 : 1;
       ctx.save(); ctx.translate(tx + 28, ty - 36); ctx.scale(pulse, pulse); ctx.rotate(-0.06);
-      ctx.fillStyle = urgent ? '#c40000' : PAL.ink;
+      ctx.fillStyle = it.heal ? '#146c38' : urgent ? '#c40000' : PAL.ink;
       ctx.strokeStyle = PAL.paper; ctx.lineWidth = 2;
       ctx.fillRect(-bw / 2, -12, bw, 23); ctx.strokeRect(-bw / 2, -12, bw, 23);
       ctx.fillStyle = PAL.paper; ctx.fillText(label, 0, 5);

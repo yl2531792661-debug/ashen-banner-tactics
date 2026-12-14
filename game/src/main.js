@@ -39,8 +39,10 @@ function newGame(idx) {
   const m = MISSIONS[idx];
   undoMove = null; slowmo = 0;
   state = {
-    map: m.map, round: 1, over: false, weather: m.weather, bannerPower: 30,
+    map: [...m.map], round: 1, over: false, weather: m.weather, bannerPower: 30,
     omen: null, roundKills: 0, firstBlood: false,
+    fires: {}, combo: 0, allyHurt: false, objectiveWon: false,
+    hold: m.hold ? { need: m.hold.need, held: 0 } : null,
     units: [
       ...m.allies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'ally')),
       ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
@@ -72,6 +74,9 @@ function newGame(idx) {
   log(`<b>${m.name}</b> — the warband holds the far bank.`, 'sys');
   if (relic) log(`${relic.icon} Relic carried: <b>${relic.name}</b> — ${relic.text}`, 'sys');
   log('👁 Red arrows telegraph enemy intent — edit the future before it lands.', 'sys');
+  if (state.hold) log(`⚑ <b>Hold the chapel:</b> end rounds with a hero on a fort tile — ${state.hold.need} rounds wins the battle outright.`, 'sys');
+  if (state.units.some(u => u.cls === 'cultist')) log('✙ An <b class="enemy">Ash Cultist</b> mends her warband — the green arrow marks her patient.', 'sys');
+  if (state.units.some(u => u.cls === 'imp')) log('💥 <b class="enemy">Ember Imps</b> explode when slain — shove them into their own ranks!', 'sys');
   startRound(true);
 }
 
@@ -99,6 +104,27 @@ function startRound(first = false) {
     if (u.hp > 0 && t.heal && u.hp < u.maxHp) {
       const amt = Math.min(t.heal, u.maxHp - u.hp); u.hp += amt;
       addFloat(u, '+' + amt, '#8fe388');
+    }
+  }
+  if (!first) {
+    state.combo = 0; state.allyHurt = false; // combo chain is per-round
+    spreadFires();
+    if (state.hold && !state.over) { // hold-the-chapel objective ticks at round start
+      const holder = state.units.find(u => u.side === 'ally' && u.hp > 0 && state.map[u.y][u.x] === 'F');
+      if (holder) {
+        state.hold.held++; chargeBanner(10);
+        addFloat(holder, `⚑ HELD ${state.hold.held}/${state.hold.need}`, '#ffe27a', 20);
+        ring(holder, '#ffe27a', 56); sfx.star();
+        log(`⚑ <b class="ally">${holder.name}</b> holds the chapel — <b>${state.hold.held}/${state.hold.need} rounds</b>.`, 'sys');
+        if (state.hold.held >= state.hold.need) {
+          state.objectiveWon = true;
+          banner('⚑  THE CHAPEL HOLDS!');
+          log('⚑ The chapel bell rings out — the warband breaks!', 'sys');
+        }
+      } else if (state.hold.held > 0) {
+        state.hold.held--;
+        log(`⚑ The chapel stands empty — hold slips to <b>${state.hold.held}/${state.hold.need}</b>.`, 'sys');
+      }
     }
   }
   stats.rounds = state.round;
@@ -131,24 +157,47 @@ function chargeBanner(amount) {
 
 function advance() {
   if (state.over) return;
+  if (state.objectiveWon) { checkEnd(); return; }
   undoMove = null;
   clearModes();
   updateThreat(); updateIntents();
   const next = order().find(u => !u.acted);
-  if (!next) { state.round++; startRound(); return; }
+  if (!next) {
+    // perfect turn: foes felled and not a hero scratched all round
+    if (state.roundKills > 0 && !state.allyHurt && !SHOT) {
+      banner('✦  PERFECT TURN!');
+      chargeBanner(15); sfx.star();
+      log('✦ <b>Perfect turn!</b> Foes felled, no hero harmed — Banner Power +15.', 'sys');
+    }
+    state.round++; startRound(); return;
+  }
   view.active = next;
+  if (state.fires[key(next.x, next.y)] && next.hp > 0) { // standing in a burning pinewood
+    const absorbed = Math.min(next.shield, 4); next.shield -= absorbed;
+    next.hp = Math.max(0, next.hp - (4 - absorbed));
+    if (next.side === 'ally' && 4 - absorbed > 0) state.allyHurt = true;
+    addFloat(next, '🔥 FIRE -' + (4 - absorbed), '#ff6a1e', 19);
+    burst(next, '#ff6a1e', 12); sfx.burn();
+    log(`<b class="${next.side}">${next.name}</b> stands in the burning pinewood (<span class="dmg">${4 - absorbed}</span>).`);
+    if (next.hp <= 0) {
+      next.acted = true; onUnitDeath(null, next); refreshPanel();
+      if (checkEnd()) return;
+      setTimeout(advance, SHOT ? 0 : 650); return;
+    }
+    maybeEnrage(next);
+  }
   if (next.burn > 0 && next.hp > 0) { // burning ticks at the start of the victim's turn
+    if (state.map[next.y][next.x] === 'f') igniteTile(next.x, next.y); // a burning body sets the wood alight
     next.burn--;
     const burnDmg = state.weather === 'emberstorm' ? 4 : 3; // the storm feeds flames
     const absorbed = Math.min(next.shield, burnDmg); next.shield -= absorbed;
     next.hp = Math.max(0, next.hp - (burnDmg - absorbed));
+    if (next.side === 'ally' && burnDmg - absorbed > 0) state.allyHurt = true;
     addFloat(next, '🔥 -' + (burnDmg - absorbed), '#ff8a3a', 19);
     burst(next, '#ff8a3a', 10); sfx.burn();
     log(`<b class="${next.side}">${next.name}</b> burns for <span class="dmg">${burnDmg - absorbed}</span>.`);
     if (next.hp <= 0) {
-      addFloat(next, 'FALLEN', '#ff8a7a', 20); sfx.death();
-      log(`<b class="${next.side}">${next.name}</b> burns away.`);
-      next.acted = true; refreshPanel();
+      next.acted = true; onUnitDeath(null, next); refreshPanel();
       if (checkEnd()) return;
       setTimeout(advance, SHOT ? 0 : 650); return;
     }
@@ -251,7 +300,9 @@ function refreshPanel() {
   const omen = OMENS.find(o => o.id === state.omen);
   $('hint').textContent = omen
     ? `${omen.icon} Ash Omen — ${omen.name}: ${omen.text}`
-    : '👁 arrows = enemy intent · flank/advantage crits = COUNTER HIT · kills earn levels.';
+    : '👁 intent arrows · ➤ shove foes into walls/fire · 🔥 fireballs ignite pinewood · combo kills feed damage.';
+  if (state.hold) $('objective').textContent =
+    `Objective: HOLD the chapel fort — ${state.hold.held}/${state.hold.need} rounds (or rout the warband)`;
 }
 
 // Abstract avatar head of the inspected unit — same emblem as victory.
@@ -362,6 +413,108 @@ function animateMove(u, pathKeys, done) {
   step();
 }
 
+// ---- v11 gameplay: displacement, burning terrain, explosions -------------
+function igniteTile(x, y) {
+  if (state.map[y][x] !== 'f' || state.fires[key(x, y)]) return false;
+  state.fires[key(x, y)] = 2;
+  burst({ x, y, px: x * TILE + 36, py: y * TILE + 36 }, '#ff6a1e', 16);
+  addFloat({ x, y, px: x * TILE + 36, py: y * TILE + 36 }, '🔥 IGNITED', '#ff6a1e', 16);
+  log('🔥 The pinewood catches fire! It spreads each round, burns anyone standing in it, then falls to rubble.', 'sys');
+  return true;
+}
+function spreadFires() {
+  const burning = Object.keys(state.fires);
+  for (const k of burning) { // flames leap to neighbouring pinewood
+    const [x, y] = k.split(',').map(Number);
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < COLS && ny < ROWS && state.map[ny][nx] === 'f' && rng() < 0.55)
+        igniteTile(nx, ny);
+    }
+  }
+  for (const k of burning) { // burnt-out wood collapses to rubble
+    if (--state.fires[k] <= 0) {
+      const [x, y] = k.split(',').map(Number);
+      delete state.fires[k];
+      state.map[y] = state.map[y].substring(0, x) + 'r' + state.map[y].substring(x + 1);
+      log('🌫 A patch of pinewood burns out to rubble.', 'sys');
+    }
+  }
+}
+// Raw damage that bypasses forecast (crashes, explosions, fire): shield first.
+function rawDamage(source, target, amt, label) {
+  if (target.hp <= 0) return;
+  const absorbed = Math.min(target.shield, amt); target.shield -= absorbed;
+  const dealt = amt - absorbed;
+  target.hp = Math.max(0, target.hp - dealt);
+  if (target.side === 'ally' && dealt > 0) state.allyHurt = true;
+  if (source && source.side === 'ally' && target.side === 'enemy') stats.damage += dealt;
+  addFloat(target, label + (dealt ? ' -' + dealt : ' 🛡'), '#ffb03a', 19);
+  burst(target, '#ffb03a', 14);
+  if (target.hp <= 0) onUnitDeath(source, target); else maybeEnrage(target);
+}
+// Shove a unit one tile away from its attacker (Into-the-Breach displacement):
+// into open ground it stumbles; into a wall, river or body it CRASHES for +4.
+function pushUnit(attacker, defender) {
+  if (defender.hp <= 0) return;
+  const dx = Math.sign(defender.x - attacker.x), dy = Math.sign(defender.y - attacker.y);
+  const nx = defender.x + dx, ny = defender.y + dy;
+  const blocked = nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS
+    || !isFinite(terrainAt(state, nx, ny).cost) || !!unitAt(state, nx, ny);
+  if (blocked) {
+    view.shake = Math.max(view.shake, 6); sfx.crit();
+    log(`💥 <b class="${defender.side}">${defender.name}</b> crashes into the obstacle behind them!`);
+    rawDamage(attacker, defender, 4, 'CRASH');
+  } else {
+    defender.x = nx; defender.y = ny; defender.px = defender.py = null;
+    addFloat(defender, '➤ PUSHED', '#8fd0ff', 16); sfx.whoosh();
+    log(`➤ <b class="${attacker.side}">${attacker.name}</b> shoves <b class="${defender.side}">${defender.name}</b> back a tile.`);
+    if (state.fires[key(nx, ny)]) rawDamage(attacker, defender, 4, '🔥 INTO THE FIRE');
+  }
+  updateThreat(); updateIntents();
+}
+// Single death pipeline: announcements, combo chain, levels, imp explosions.
+function onUnitDeath(attacker, defender) {
+  burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
+  addFloat(defender, 'FALLEN', '#ff8a7a', 20);
+  log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
+  if (attacker && attacker.side === 'ally' && defender.side === 'enemy') {
+    stats.kills++; chargeBanner(16);
+    state.combo = (state.combo || 0) + 1; // combo chain feeds the next hero blow
+    if (state.combo >= 2) {
+      addFloat(attacker, `COMBO ×${state.combo} +${Math.min(state.combo, 3)} DMG`, '#ffe27a', 19);
+      log(`✦ <b>Combo ×${state.combo}!</b> Hero blows deal +${Math.min(state.combo, 3)} damage this round.`, 'sys');
+    }
+    state.roundKills++;
+    const call = !state.firstBlood ? '⚔  FIRST BLOOD!'
+      : ['', '', '⚔⚔  DOUBLE KILL!', '⚔⚔⚔  TRIPLE KILL!', '🔥  RAMPAGE!'][Math.min(4, state.roundKills)];
+    state.firstBlood = true;
+    if (call) { banner(call); sfx.streak(); log(`${call} <b class="ally">${attacker.name}</b> fells <b class="enemy">${defender.name}</b>.`, 'sys'); }
+    attacker.xp++;
+    if (attacker.xp >= 2 && attacker.level < 4) {
+      attacker.xp = 0; attacker.level++;
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + 4);
+      addFloat(attacker, `★ LEVEL ${attacker.level}!`, '#ffe27a', 24);
+      ring(attacker, '#ffe27a', 60); rise(attacker, '#ffe27a', 20); sfx.levelup();
+      log(`★ <b class="ally">${attacker.name}</b> reaches <b>level ${attacker.level}</b> (+1 ATK).`, 'sys');
+    }
+  }
+  if (attacker) bark(attacker, 'kill');
+  if (defender.cls === 'imp' && !defender.exploded) { // living bomb
+    defender.exploded = true;
+    view.shake = Math.max(view.shake, 8); sfx.fire();
+    ring(defender, '#ff6a1e', 92); burst(defender, '#ff6a1e', 36);
+    addFloat(defender, '💥 BOOM!', '#ff6a1e', 26);
+    log(`💥 <b class="enemy">${defender.name}</b> explodes — 5 damage to everyone adjacent!`);
+    for (const u of state.units)
+      if (u !== defender && u.hp > 0 && dist(u, defender) === 1) rawDamage(attacker, u, 5, '💥');
+  }
+  if (defender.cls === 'warlord') {
+    view.shake = Math.max(view.shake, 9);
+    if (!SHOT) { slowmo = 1.15; sfx.fanfare(); banner('♛  Varg has fallen!'); cine('♛  THE BANNER FALLS', 2.2); }
+  }
+}
+
 function dealDamage(attacker, defender, opts = {}) {
   const f = forecast(state, attacker, defender, opts);
   const roll = rng() * 100;
@@ -394,7 +547,9 @@ function dealDamage(attacker, defender, opts = {}) {
     log(`⚡ <b>Counter hit!</b> <b class="${attacker.side}">${attacker.name}</b> punishes the opening.`);
   } else if (crit) { hitstop = SHOT ? 0 : 0.05; view.shake = Math.max(view.shake, 5); }
   if (attacker.side === 'ally') { stats.damage += dmg; chargeBanner(dmg * 1.1 + (crit ? 4 : 0)); }
-  if (defender.side === 'ally') chargeBanner(dmg * 0.9); // pain feeds the banner too
+  if (defender.side === 'ally') { chargeBanner(dmg * 0.9); if (dmg > 0) state.allyHurt = true; } // pain feeds the banner too
+  if (f.combo) addFloat(attacker, `COMBO +${f.combo}`, '#ffe27a', 15);
+  if (f.highGround) addFloat(attacker, '▲ HIGH GROUND', '#ffb800', 14);
   addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 28 : 22);
   burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 30 : 17);
   slash(defender, crit ? '#ffb03a' : '#ffe9b8');
@@ -402,33 +557,7 @@ function dealDamage(attacker, defender, opts = {}) {
   crit ? sfx.crit() : sfx.hit();
   log(`<b class="${attacker.side}">${attacker.name}</b> hits <b class="${defender.side}">${defender.name}</b> for <span class="dmg">${dmg}</span>${crit ? ' (critical!)' : ''}.`);
   if (crit && defender.hp > 0) bark(attacker, 'crit');
-  if (defender.hp <= 0) {
-    burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
-    addFloat(defender, 'FALLEN', '#ff8a7a', 20);
-    log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
-    if (attacker.side === 'ally') {
-      stats.kills++; chargeBanner(16);
-      // MOBA-style kill announcements, escalating within the round
-      state.roundKills++;
-      const call = !state.firstBlood ? '⚔  FIRST BLOOD!'
-        : ['', '', '⚔⚔  DOUBLE KILL!', '⚔⚔⚔  TRIPLE KILL!', '🔥  RAMPAGE!'][Math.min(4, state.roundKills)];
-      state.firstBlood = true;
-      if (call) { banner(call); sfx.streak(); log(`${call} <b class="ally">${attacker.name}</b> fells <b class="enemy">${defender.name}</b>.`, 'sys'); }
-      // RPG growth: two kills earn a level (+1 ATK, mend 4)
-      attacker.xp++;
-      if (attacker.xp >= 2 && attacker.level < 4) {
-        attacker.xp = 0; attacker.level++;
-        attacker.hp = Math.min(attacker.maxHp, attacker.hp + 4);
-        addFloat(attacker, `★ LEVEL ${attacker.level}!`, '#ffe27a', 24);
-        ring(attacker, '#ffe27a', 60); rise(attacker, '#ffe27a', 20); sfx.levelup();
-        log(`★ <b class="ally">${attacker.name}</b> reaches <b>level ${attacker.level}</b> (+1 ATK).`, 'sys');
-      }
-    }
-    bark(attacker, 'kill');
-    if (defender.cls === 'warlord') { // kill-cam: slow-mo + fanfare for the boss
-      view.shake = Math.max(view.shake, 9);
-      if (!SHOT) { slowmo = 1.15; sfx.fanfare(); banner('♛  Varg has fallen!'); cine('♛  THE BANNER FALLS', 2.2); }
-    }
+  if (defender.hp <= 0) { onUnitDeath(attacker, defender);
   } else {
     maybeEnrage(defender);
     if (defender.hp <= defender.maxHp * 0.35 && rng() < 0.75) bark(defender, 'hurt');
@@ -439,7 +568,7 @@ function dealDamage(attacker, defender, opts = {}) {
 function checkEnd() {
   const allies = state.units.some(u => u.side === 'ally' && u.hp > 0);
   const enemies = state.units.some(u => u.side === 'enemy' && u.hp > 0);
-  if (allies && enemies) return false;
+  if (allies && enemies && !state.objectiveWon) return false;
   state.over = true; busy = true; clearModes(); refreshPanel();
   const win = allies;
   win ? sfx.win() : sfx.lose();
@@ -468,7 +597,9 @@ function checkEnd() {
     label.textContent = h.name.replace('Ser ', '').replace('Sister ', '');
     wrap.append(cv, label); lineup.appendChild(wrap);
   }
-  $('overlay-text').textContent = win
+  $('overlay-text').textContent = win && state.objectiveWon
+    ? 'The chapel bell tolls over the rain. You held the fort, and the warband melts into the ash.'
+    : win
     ? 'The Ashen Banner is torn down and the ford is yours. The lanterns along the river burn again.'
     : 'The banner falls in the dusk. Regroup, rethink the crossing, and try again.';
   $('overlay-stats').innerHTML =
@@ -506,7 +637,17 @@ function enemyAct(u) {
   if (state.over || u.hp <= 0) { busy = false; advance(); return; }
   const plan = planEnemyMove(state, u);
   const finish = () => {
-    if (plan && plan.target && plan.target.hp > 0) {
+    if (plan && plan.heal && plan.target && plan.target.hp > 0) { // Ashen Rite
+      setTimeout(() => {
+        const amt = Math.min(8, plan.target.maxHp - plan.target.hp);
+        plan.target.hp += amt;
+        addFloat(plan.target, '✙ +' + amt, '#8fe388', 22);
+        rise(plan.target, '#ff8fb0', 16); ring(plan.target, '#8fe388', 44); sfx.heal();
+        log(`✙ <b class="enemy">${u.name}</b> mends <b class="enemy">${plan.target.name}</b> for <span class="dmg">${amt}</span> HP.`);
+        refreshPanel();
+        setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 620);
+      }, SHOT ? 0 : 260);
+    } else if (plan && plan.target && plan.target.hp > 0) {
       setTimeout(() => strike(u, plan.target, () => { dealDamage(u, plan.target); refreshPanel(); setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 620); }), SHOT ? 0 : 260);
     } else { busy = false; endTurn(u); }
   };
@@ -530,6 +671,7 @@ function playerAttack(target) {
   if (bonus) log(`<b class="ally">${u.name}</b> charges — +6 damage!`);
   strike(u, target, () => {
     dealDamage(u, target, { bonus });
+    if (bonus && target.hp > 0) pushUnit(u, target); // charge momentum shoves them back
     refreshPanel();
     setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 650);
   });
@@ -550,7 +692,8 @@ function playerAbility(tile) {
     u.shield += 5; addFloat(u, '🛡 +5', '#a8d8ff', 17); sfx.shield();
     dealDamage(u, t);
     if (t.hp > 0) { t.stunned = true; addFloat(t, 'STUNNED', '#ffe27a', 16);
-      log(`<b class="enemy">${t.name}</b> is stunned by the shield bash.`); }
+      log(`<b class="enemy">${t.name}</b> is stunned by the shield bash.`);
+      pushUnit(u, t); }
   } else { // archer volley / mage fireball: 3x3 area
     sfx.fire();
     if (u.cls === 'mage') view.shake = Math.max(view.shake, 7);
@@ -564,6 +707,7 @@ function playerAbility(tile) {
       }
     }
     const scale = u.cls === 'archer' ? 0.6 : 1;
+    const centre = at(tile.x, tile.y);
     let hitAny = false;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const t = at(tile.x + dx, tile.y + dy);
@@ -573,6 +717,13 @@ function playerAbility(tile) {
         dealDamage(u, t, { scale }); hitAny = true;
         if (t.hp > 0 && u.cls === 'mage') { t.burn = 2; addFloat(t, '🔥 BURNING', '#ff8a3a', 15); }
         if (t.hp > 0 && u.cls === 'archer') { t.slowed = true; addFloat(t, '❄ SLOWED', '#a8d8ff', 15); }
+      }
+    }
+    if (u.cls === 'mage') { // fireball: blast knockback + the wood itself catches
+      if (centre && centre.side === 'enemy' && centre.hp > 0) pushUnit(u, centre);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const fx = tile.x + dx, fy = tile.y + dy;
+        if (fx >= 0 && fy >= 0 && fx < COLS && fy < ROWS) igniteTile(fx, fy);
       }
     }
     if (!hitAny) log(`<b class="ally">${u.name}</b>'s ${CLASSES[u.cls].ability} finds no target.`);
@@ -619,7 +770,7 @@ canvas.addEventListener('mousemove', e => {
       const f = forecast(state, u, occ, { bonus: u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0 });
       const terr = terrainAt(state, occ.x, occ.y);
       fc.innerHTML = `<div class="fc-title">⚔ ${u.name} → ${occ.name}</div>
-        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%${f.flank ? ' · <b class="good">FLANK +3</b>' : ''}${f.advantage ? ` · <b class="good">${WEAPON_ICON[WEAPONS[u.cls]]} ADVANTAGE +2</b>` : ''}${f.bond ? ` · 💛 ${f.bond.name}` : ''}${u.surge > 0 ? ' · ⚑ SURGE +2' : ''}<br>
+        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%${f.flank ? ' · <b class="good">FLANK +3</b>' : ''}${f.advantage ? ` · <b class="good">${WEAPON_ICON[WEAPONS[u.cls]]} ADVANTAGE +2</b>` : ''}${f.combo ? ` · <b class="good">COMBO +${f.combo}</b>` : ''}${f.highGround ? ' · <b class="good">▲ HIGH GROUND +10 hit</b>' : ''}${f.bond ? ` · 💛 ${f.bond.name}` : ''}${u.surge > 0 ? ' · ⚑ SURGE +2' : ''}${occ.cls === 'imp' ? ' · <b class="bad">💥 EXPLODES on death!</b>' : ''}${occ.cls === 'cultist' ? ' · <b class="bad">✙ heals her warband</b>' : ''}<br>
         ${occ.name}: ${occ.hp} HP${f.shield ? ' + 🛡' + f.shield : ''} on ${terr.name}${terr.def || terr.avoid ? ` (+${terr.def} DEF, +${terr.avoid} avoid)` : ''}${f.lethal ? ' · <b class="bad">lethal!</b>' : ''}`;
       const r = canvas.getBoundingClientRect(), wrap = $('board-wrap').getBoundingClientRect();
       fc.style.left = Math.min(wrap.width - 220, (t.x + 1) / COLS * r.width + (r.left - wrap.left) + 8) + 'px';
@@ -814,6 +965,10 @@ function stageShot(kind) {
     // intent arrows carry the cover now; threat hatch would only add noise
     state.bannerPower = 100; // Surge ready — the meter glows on the cover
     state.omen = 'ember'; u.level = 2; // signature systems on the cover
+    state.fires = { '11,0': 2, '4,7': 1 }; state.combo = 2; // v11: burning wood + combo chain
+    log('🔥 The pinewood is <b>burning</b> — fire spreads each round!');
+    log('✦ <b>Combo ×2!</b> Hero blows deal +2 damage this round.', 'sys');
+    log('➤ <b class="ally">Ser Bram</b> shoves <b class="enemy">Mog</b> back a tile.');
     log('🔥 <b>Ash Omen — Ember Wind:</b> heroes deal +1 damage this round.', 'sys');
     log('★ <b class="ally">Ser Bram</b> reaches <b>level 2</b> (+1 ATK).', 'sys');
     log('⚑ <b>Banner Power full!</b> Press <b>B</b> to unleash the Surge.', 'sys');
@@ -825,6 +980,9 @@ function stageShot(kind) {
     view.mode = 'ability'; view.abilityTiles = abilityTilesFor(u);
     $('btn-ability').classList.add('armed');
     byName('Mog').burn = 2; byName('Harg').burn = 2; byName('Warlord Varg').enraged = true;
+    state.fires = { '4,7': 2, '11,0': 1 }; state.combo = 1;
+    log('🔥 <b class="ally">Odo</b>\'s fireball ignites the pinewood — it will spread!');
+    log('➤ The blast knocks <b class="enemy">Mog</b> back a tile.');
     byName('Warlord Varg').hp = 19;
     ring(byName('Mog'), '#ff8a3a', 108);
     burst(byName('Mog'), '#ff8a3a', 30); burst(byName('Harg'), '#ffb03a', 22);

@@ -85,7 +85,9 @@ export function forecast(state, attacker, defender, opts = {}) {
   const advantage = WEAPON_BEATS[WEAPONS[attacker.cls]] === WEAPONS[defender.cls];
   const bond = bondPartner(state, attacker);
   // dread banner aura + warlord enrage + difficulty bonus + banner surge
-  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0) + (advantage ? 2 : 0) + (attacker.surge > 0 ? 2 : 0)
+  // combo chain: every hero kill this round feeds the next hero's blow (+1, cap +3)
+  const combo = attacker.side === 'ally' ? Math.min(state.combo || 0, 3) : 0;
+  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0) + (advantage ? 2 : 0) + (attacker.surge > 0 ? 2 : 0) + combo
     + Math.max(0, (attacker.level || 1) - 1) // RPG growth: each level is +1 ATK
     + (state.omen === 'ember' && attacker.side === 'ally' ? 1 : 0)
     + (state.omen === 'dread' && attacker.side === 'enemy' ? 1 : 0);
@@ -96,11 +98,13 @@ export function forecast(state, attacker, defender, opts = {}) {
   let dmg = Math.max(1, ac.atk + atkMod - def + (opts.bonus || 0));
   if (opts.scale) dmg = Math.max(1, Math.round(dmg * opts.scale));
   const rainPenalty = state.weather === 'rain' && ac.range[1] > 1 ? 5 : 0; // chapel rain
+  const highGround = terrainAt(state, attacker.x, attacker.y).rangeBonus ? 10 : 0; // shooting downhill
   const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0) +
-    (advantage ? 10 : 0) + (bond ? 5 : 0) - rainPenalty));
+    (advantage ? 10 : 0) + (bond ? 5 : 0) + highGround - rainPenalty));
   const crit = (flank ? 16 : 8) + (bond ? 4 : 0);
   const shield = defender.shield || 0;
-  return { dmg, hit, crit, flank, aura, advantage, bond, shield, lethal: dmg - shield >= defender.hp };
+  return { dmg, hit, crit, flank, aura, advantage, bond, shield, combo, highGround: !!highGround,
+           lethal: dmg - shield >= defender.hp };
 }
 
 // Enemy AI: pick a destination + optional target for one enemy unit.
@@ -110,6 +114,23 @@ export function planEnemyMove(state, unit) {
   const allies = state.units.filter(u => u.hp > 0 && u.side === 'ally');
   if (!allies.length) return null;
   const reach = reachableTiles(state, unit);
+  if (unit.cls === 'cultist') { // Ashen Rite: mend the most wounded warband ally in reach of 3
+    const patients = state.units.filter(u => u.hp > 0 && u.side === 'enemy' && u !== unit && u.hp < u.maxHp);
+    let best = null;
+    for (const node of reach.values()) {
+      let score = terrainAt(state, node.x, node.y).def * 1.5
+        - Math.min(...allies.map(a => dist(node, a))) * -0.6; // keeps her distance
+      let target = null, targetScore = -Infinity;
+      for (const p of patients) {
+        if (dist(node, p) > 3) continue;
+        const s = (p.maxHp - p.hp) + (p.cls === 'warlord' ? 12 : 0);
+        if (s > targetScore) { targetScore = s; target = p; }
+      }
+      if (target) score += 40 + targetScore;
+      if (!best || score > best.score) best = { node, target, heal: !!target, score };
+    }
+    return best;
+  }
   let best = null;
   for (const node of reach.values()) {
     const ghost = { ...unit, x: node.x, y: node.y };
@@ -154,9 +175,10 @@ export function enemyIntents(state) {
     const plan = planEnemyMove(state, e);
     if (!plan) continue;
     const ghost = { ...e, x: plan.node.x, y: plan.node.y };
-    const f = plan.target ? forecast(state, ghost, plan.target) : null;
+    const f = plan.target && !plan.heal ? forecast(state, ghost, plan.target) : null;
     out.push({ unit: e, dest: { x: plan.node.x, y: plan.node.y }, target: plan.target,
-               dmg: f ? f.dmg : 0, hit: f ? f.hit : 0, lethal: !!(f && f.lethal) });
+               heal: !!plan.heal, dmg: plan.heal ? 8 : f ? f.dmg : 0,
+               hit: f ? f.hit : 0, lethal: !!(f && f.lethal) });
   }
   return out;
 }
