@@ -1,6 +1,6 @@
 // Ashen Banner — canvas rendering: a dusk battlefield with painted terrain,
 // rim-lit unit sprites, glowing overlays and juicy combat effects.
-import { COLS, ROWS, TILE, CLASSES } from './config.js';
+import { COLS, ROWS, TILE, CLASSES, BONDS } from './config.js';
 import { key } from './rules.js';
 
 function hash(x, y, n = 0) {
@@ -444,6 +444,68 @@ export function drawBoard(ctx, state, view) {
     }
     ctx.restore();
   }
+  // enemy intent telegraphs: dashed arrow foe -> victim, ghost ring on the
+  // tile it will strike from, damage badge on the hero it means to hurt
+  if (view.intents) {
+    ctx.save();
+    for (const it of view.intents) {
+      if (!it.target) continue;
+      const ex = it.unit.x * TILE + 36, ey = it.unit.y * TILE + 30;
+      const tx = it.target.x * TILE + 36, ty = it.target.y * TILE + 30;
+      const urgent = it.lethal;
+      ctx.strokeStyle = 'rgba(30,10,10,0.55)'; ctx.lineWidth = urgent ? 6 : 5; ctx.lineCap = 'round';
+      ctx.setLineDash([7, 6]); ctx.lineDashOffset = -time / 34;
+      ctx.beginPath(); ctx.moveTo(ex, ey);
+      ctx.quadraticCurveTo((ex + tx) / 2, Math.min(ey, ty) - 34, tx, ty); ctx.stroke();
+      ctx.strokeStyle = urgent ? 'rgba(255,60,50,0.95)' : 'rgba(255,130,95,0.88)';
+      ctx.lineWidth = urgent ? 3.6 : 2.8;
+      ctx.setLineDash([7, 6]); ctx.lineDashOffset = -time / 34;
+      ctx.beginPath(); ctx.moveTo(ex, ey);
+      ctx.quadraticCurveTo((ex + tx) / 2, Math.min(ey, ty) - 34, tx, ty); ctx.stroke();
+      ctx.setLineDash([]);
+      const ang = Math.atan2(ty - (Math.min(ey, ty) - 34), tx - (ex + tx) / 2);
+      ctx.fillStyle = urgent ? '#ff3c32' : '#ff8a6a';
+      ctx.beginPath();
+      ctx.moveTo(tx + Math.cos(ang) * 4, ty + Math.sin(ang) * 4);
+      ctx.lineTo(tx + Math.cos(ang + 2.6) * 13, ty + Math.sin(ang + 2.6) * 13);
+      ctx.lineTo(tx + Math.cos(ang - 2.6) * 13, ty + Math.sin(ang - 2.6) * 13);
+      ctx.closePath(); ctx.fill();
+      // ghost ring where the foe will stand to strike
+      const gx = it.dest.x * TILE + 36, gy = it.dest.y * TILE + 48;
+      ctx.strokeStyle = 'rgba(255,140,110,0.8)'; ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.ellipse(gx, gy, 24, 9, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      // damage badge on the intended victim
+      const label = (urgent ? '☠ ' : '⚔ ') + it.dmg;
+      ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center';
+      const bw = ctx.measureText(label).width + 14;
+      const pulse = urgent ? 1 + Math.sin(time / 180) * 0.08 : 1;
+      ctx.save(); ctx.translate(tx + 27, ty - 34); ctx.scale(pulse, pulse);
+      ctx.fillStyle = urgent ? 'rgba(140,18,18,0.94)' : 'rgba(58,18,18,0.88)';
+      ctx.strokeStyle = urgent ? '#ff6a5c' : 'rgba(255,150,130,0.8)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.roundRect(-bw / 2, -11, bw, 21, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffd9d0'; ctx.fillText(label, 0, 4.5);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  // support bonds: a soft heart thread between bonded heroes standing together
+  ctx.save();
+  for (const [aName, bName] of BONDS) {
+    const a = state.units.find(u => u.hp > 0 && u.name === aName);
+    const b = state.units.find(u => u.hp > 0 && u.name === bName);
+    if (!a || !b || Math.abs(a.x - b.x) + Math.abs(a.y - b.y) !== 1) continue;
+    const ax = a.x * TILE + 36, ay = a.y * TILE + 18, bx = b.x * TILE + 36, by = b.y * TILE + 18;
+    ctx.strokeStyle = 'rgba(255,170,200,0.55)'; ctx.lineWidth = 2;
+    ctx.setLineDash([3, 5]); ctx.lineDashOffset = -time / 40;
+    ctx.beginPath(); ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 - 16, bx, by); ctx.stroke(); ctx.setLineDash([]);
+    const beat = 1 + Math.sin(time / 300) * 0.16;
+    ctx.save(); ctx.translate((ax + bx) / 2, (ay + by) / 2 - 15); ctx.scale(beat, beat);
+    ctx.font = '15px Georgia'; ctx.textAlign = 'center'; ctx.fillText('💛', 0, 5);
+    ctx.restore();
+  }
+  ctx.restore();
   if (view.reachable) overlayTiles(ctx, [...view.reachable.values()], 'rgba(74,155,232,0.30)', 'rgba(160,212,255,0.85)', time);
   if (view.attackTiles) overlayTiles(ctx, view.attackTiles, 'rgba(224,74,74,0.22)', 'rgba(255,150,130,0.5)', time, true);
   if (view.abilityTiles) overlayTiles(ctx, view.abilityTiles, 'rgba(232,180,74,0.28)', 'rgba(255,224,150,0.9)', time);
@@ -509,6 +571,14 @@ export function drawBoard(ctx, state, view) {
     let cx = u.px ?? u.x * TILE + TILE / 2;
     let cy = u.py ?? u.y * TILE + TILE / 2;
     if (u.lunge) { const k = Math.sin(Math.min(1, u.lunge.t) * Math.PI); cx += u.lunge.dx * k; cy += u.lunge.dy * k; }
+    if (u.surge > 0) { // banner-surge halo: gold flames licking upward
+      const sp = 1 + Math.sin(time / 240 + u.x) * 0.07;
+      const halo = ctx.createRadialGradient(cx, cy + 16, 4, cx, cy + 16, 46 * sp);
+      halo.addColorStop(0, 'rgba(255,210,110,0.34)'); halo.addColorStop(1, 'rgba(255,160,60,0)');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(cx, cy + 16, 46 * sp, 0, 7); ctx.fill();
+      ctx.font = '16px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText('⚑', cx - 30, cy - 50 + Math.sin(time / 300 + u.x) * 2.5);
+    }
     if (u.shield > 0) { // translucent shield bubble
       const sp = 1 + Math.sin(time / 420 + u.x) * 0.03;
       ctx.strokeStyle = 'rgba(150,205,255,0.75)'; ctx.lineWidth = 2.4;

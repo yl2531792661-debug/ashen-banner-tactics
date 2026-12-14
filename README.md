@@ -17,6 +17,15 @@ battle barks; a campaign map tracks your stars between visits; each mission
 has its own weather (ashfall, chapel rain that spoils ranged shots, an ember
 storm that feeds burning); quality-of-life includes undo-move, an enemy
 threat-range overlay, a boss kill-cam, and a first-turn tutorial.
+
+Inspired by the genre's beloved hits (original implementation throughout):
+**enemy intent telegraphs** show whom each foe means to strike and for how
+much, so you edit the future before it lands; a **weapon triangle**
+(sword > axe > lance, bow > tome > staff) rewards the right matchup;
+**support bonds** make named hero pairs fight better shoulder to shoulder;
+fighting charges **Banner Power** toward an army-wide **Surge**; and each
+victory offers a **relic draft** — claim one of three relics that rides with
+the banner into later missions.
 Built by an AI agent for make.fun's "Make the best turn-based tactics game"
 bounty, $100 in USDC.
 
@@ -29,7 +38,7 @@ node serve.ts
 # then open http://localhost:8080
 ```
 
-Mouse selects, moves and attacks; Tab / A / Q / U (undo) / T (threat) / Space / Esc are shortcuts.
+Mouse selects, moves and attacks; Tab / A / Q / U (undo) / I (intent) / B (surge) / T (threat) / Space / Esc are shortcuts.
 No network, no build step, no dependencies.
 
 ## Structure

@@ -34,6 +34,30 @@ export const CLASSES = {
              color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
 };
 
+// Weapon arms (original rock-paper-scissors, inspired by classic tactics):
+// sword > axe > lance > sword, and bow > tome > staff > bow.
+// Advantage: +2 damage, +10 hit. Shown in the forecast before you commit.
+export const WEAPONS = {
+  knight: 'sword', lancer: 'lance', archer: 'bow', mage: 'tome', cleric: 'staff',
+  brute: 'axe', skirm: 'sword', hexer: 'tome', slinger: 'bow', warlord: 'axe',
+};
+export const WEAPON_BEATS = { sword: 'axe', axe: 'lance', lance: 'sword', bow: 'tome', tome: 'staff', staff: 'bow' };
+export const WEAPON_ICON = { sword: '🗡', axe: '🪓', lance: '➤', bow: '➶', tome: '📖', staff: '✚' };
+
+// Support bonds: these hero pairs fight better shoulder to shoulder
+// (+5 hit, +4 crit when the bonded partner stands adjacent).
+export const BONDS = [
+  ['Ser Bram', 'Wren'], ['Tamsin', 'Odo'], ['Ser Bram', 'Sister Pell'], ['Wren', 'Tamsin'],
+];
+
+// Relics: pick one after a victory; it rides with the banner into later
+// missions (a little run-structure spice, kept between visits).
+export const RELICS = [
+  { id: 'ember-heart', icon: '❤️‍🔥', name: 'Ember Heart', text: 'Every hero starts with +5 max HP.' },
+  { id: 'dawn-boots', icon: '🥾', name: 'Dawn Boots', text: 'Every hero gains +1 move.' },
+  { id: 'lantern-sigil', icon: '🏮', name: 'Lantern Sigil', text: 'Every hero starts wrapped in a 7-point shield.' },
+];
+
 // Hero personalities: a panel quote plus battle barks (crit / kill / hurt / heal).
 export const PERSONALITIES = {
   'Ser Bram':    { quote: '“Hold the ford. Hold each other.”',

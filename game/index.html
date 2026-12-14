@@ -25,6 +25,7 @@
       <button id="btn-campaign" title="Campaign map — pick a mission">🗺 Campaign</button>
       <button id="btn-mission" title="Switch mission">Mission II ▸</button>
       <button id="btn-difficulty" title="Toggle difficulty (restarts mission)">⚔ Normal</button>
+      <button id="btn-intent" class="armed" title="Toggle enemy intent telegraphs (I) — see whom each foe means to strike">👁 Intent</button>
       <button id="btn-threat" title="Toggle enemy threat range (T)">⚠ Threat</button>
       <button id="btn-sound" title="Toggle sound">♪ On</button>
       <button id="btn-restart" title="Restart mission">↺ Restart</button>
@@ -40,7 +41,8 @@
         <b>⚑ First orders</b>
         <p>Blue tiles: move the highlighted hero. Click a red foe to attack —
         stand an ally beside them first to <b>flank</b> (+3 damage).
-        Press <b>T</b> to see enemy threat, <b>U</b> to undo a move.</p>
+        Red arrows show <b>enemy intent</b>: whom each foe will strike.
+        Fill the <b>Banner meter</b> to unleash a Surge (<b>B</b>).</p>
         <button id="btn-tutorial-ok">To battle ▸</button>
       </div>
     </section>
@@ -76,7 +78,12 @@
           <button id="btn-undo" class="act" title="Undo this unit's move (U)">↩ Undo move</button>
           <button id="btn-end" class="act end">End turn ▸</button>
         </div>
-        <p id="hint">Blue: move · Red: attack · Flank a foe (+3 dmg, +10 hit) · Forest, hills &amp; forts grant defence · Fire burns, arrows slow, mend shields.</p>
+        <div id="banner-meter" title="Banner Power charges as heroes deal and take damage. At 100, unleash the Surge (B): all heroes heal 5, gain a 5 shield and +2 damage for 2 rounds.">
+          <span id="banner-label">⚑ Banner</span>
+          <div id="banner-track"><div id="banner-fill"></div></div>
+          <button id="btn-surge" class="act surge" title="Unleash the Banner Surge (B)">SURGE!</button>
+        </div>
+        <p id="hint">👁 arrows = enemy intent · weapon advantage +2 dmg · 💛 bonds +5 hit · flank +3.</p>
       </div>
 
       <div class="panel-block grow" id="log-block">
@@ -92,6 +99,8 @@
     <span><b>A</b> attack mode</span>
     <span><b>Q</b> ability</span>
     <span><b>U</b> undo move</span>
+    <span><b>I</b> enemy intent</span>
+    <span><b>B</b> banner surge</span>
     <span><b>T</b> threat range</span>
     <span><b>Space</b> wait</span>
     <span><b>Esc</b> cancel</span>
@@ -122,6 +131,10 @@
       <div id="overlay-stars"></div>
       <p id="overlay-text"></p>
       <div id="overlay-stats"></div>
+      <div id="relic-choice" class="hidden">
+        <div class="relic-title">✦ Claim a relic for the road ahead ✦</div>
+        <div id="relic-cards"></div>
+      </div>
       <div class="btn-row center">
         <button id="btn-again" class="act primary big">Play again</button>
         <button id="btn-next-mission" class="act big">Next mission ▸</button>

@@ -1,5 +1,5 @@
 // Ashen Banner — pure tactics rules: movement, combat maths, enemy AI.
-import { COLS, ROWS, TERRAIN, CLASSES } from './config.js';
+import { COLS, ROWS, TERRAIN, CLASSES, WEAPONS, WEAPON_BEATS, BONDS } from './config.js';
 
 export const key = (x, y) => x + ',' + y;
 export const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
@@ -60,16 +60,32 @@ export function tilesInRange(state, unit, from = unit) {
   return out;
 }
 
+// Bonded partner standing adjacent to this unit (heroes only), or null.
+export function bondPartner(state, unit) {
+  if (unit.side !== 'ally') return null;
+  for (const [a, b] of BONDS) {
+    const partnerName = unit.name === a ? b : unit.name === b ? a : null;
+    if (!partnerName) continue;
+    const p = state.units.find(u => u.hp > 0 && u.name === partnerName);
+    if (p && dist(p, unit) === 1) return p;
+  }
+  return null;
+}
+
 export function forecast(state, attacker, defender, opts = {}) {
   const ac = CLASSES[attacker.cls], dc = CLASSES[defender.cls];
   const terr = terrainAt(state, defender.x, defender.y);
   let def = dc.def + terr.def;
   if (attacker.cls === 'hexer') def = Math.ceil(def / 2);
   // flanking: another attacker-side unit adjacent to the defender
-  const flank = state.units.some(u => u.hp > 0 && u.side === attacker.side && u !== attacker &&
+  // (name check: AI/intent forecasts pass a ghost copy of the attacker)
+  const flank = state.units.some(u => u.hp > 0 && u.side === attacker.side && u.name !== attacker.name &&
     Math.abs(u.x - defender.x) + Math.abs(u.y - defender.y) === 1);
-  // dread banner aura + warlord enrage + difficulty bonus
-  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0);
+  // weapon triangle: the right arm for the foe in front of you
+  const advantage = WEAPON_BEATS[WEAPONS[attacker.cls]] === WEAPONS[defender.cls];
+  const bond = bondPartner(state, attacker);
+  // dread banner aura + warlord enrage + difficulty bonus + banner surge
+  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0) + (advantage ? 2 : 0) + (attacker.surge > 0 ? 2 : 0);
   if (attacker.cls === 'warlord' && attacker.enraged) atkMod += 3;
   const aura = attacker.side === 'enemy' && attacker.cls !== 'warlord' &&
     state.units.some(u => u.hp > 0 && u.cls === 'warlord' && dist(u, attacker) <= 2);
@@ -77,10 +93,11 @@ export function forecast(state, attacker, defender, opts = {}) {
   let dmg = Math.max(1, ac.atk + atkMod - def + (opts.bonus || 0));
   if (opts.scale) dmg = Math.max(1, Math.round(dmg * opts.scale));
   const rainPenalty = state.weather === 'rain' && ac.range[1] > 1 ? 5 : 0; // chapel rain
-  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0) - rainPenalty));
-  const crit = flank ? 16 : 8;
+  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0) +
+    (advantage ? 10 : 0) + (bond ? 5 : 0) - rainPenalty));
+  const crit = (flank ? 16 : 8) + (bond ? 4 : 0);
   const shield = defender.shield || 0;
-  return { dmg, hit, crit, flank, aura, shield, lethal: dmg - shield >= defender.hp };
+  return { dmg, hit, crit, flank, aura, advantage, bond, shield, lethal: dmg - shield >= defender.hp };
 }
 
 // Enemy AI: pick a destination + optional target for one enemy unit.
@@ -119,6 +136,24 @@ export function threatTiles(state) {
     for (const node of reachableTiles(state, e).values()) {
       for (const t of tilesInRange(state, e, node)) out.add(key(t.x, t.y));
     }
+  }
+  return out;
+}
+
+// Enemy intent telegraphs: what each foe currently plans to do on its turn —
+// where it will move and whom it will strike, with the forecast damage.
+// Perfect information, honestly labelled: plans are recomputed as the board
+// changes, so editing the board (kills, blocks, stuns) edits the future.
+export function enemyIntents(state) {
+  const out = [];
+  for (const e of state.units) {
+    if (e.hp <= 0 || e.side !== 'enemy' || e.stunned || e.acted) continue;
+    const plan = planEnemyMove(state, e);
+    if (!plan) continue;
+    const ghost = { ...e, x: plan.node.x, y: plan.node.y };
+    const f = plan.target ? forecast(state, ghost, plan.target) : null;
+    out.push({ unit: e, dest: { x: plan.node.x, y: plan.node.y }, target: plan.target,
+               dmg: f ? f.dmg : 0, hit: f ? f.hit : 0, lethal: !!(f && f.lethal) });
   }
   return out;
 }

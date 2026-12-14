@@ -1,6 +1,6 @@
 // Ashen Banner — game state, input, turn flow, enemy phase, screenshot staging.
-import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS } from './config.js';
-import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key, threatTiles } from './rules.js';
+import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS, WEAPONS, WEAPON_ICON, RELICS } from './config.js';
+import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key, threatTiles, enemyIntents, bondPartner } from './rules.js';
 import { drawBoard, drawUnitBody } from './render.js';
 import { sfx, setSound } from './audio.js';
 
@@ -13,11 +13,12 @@ function rng() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 
 
 let state, view, missionIdx = 0, soundOn = true, busy = false, hardMode = false;
 let stats = { kills: 0, damage: 0, rounds: 1 };
-let threatOn = false, undoMove = null, slowmo = 0, tutorialDone = false;
-let progress = { stars: [0, 0, 0] };
+let threatOn = false, intentOn = true, undoMove = null, slowmo = 0, tutorialDone = false;
+let progress = { stars: [0, 0, 0], relic: null };
 try {
   const saved = JSON.parse(localStorage.getItem('ashen-banner-progress') || 'null');
   if (saved && Array.isArray(saved.stars)) progress.stars = MISSIONS.map((_, i) => saved.stars[i] | 0);
+  if (saved && RELICS.some(r => r.id === saved.relic)) progress.relic = saved.relic;
   tutorialDone = !!localStorage.getItem('ashen-banner-tutorial');
 } catch (e) { /* storage is optional */ }
 function saveProgress() {
@@ -28,7 +29,7 @@ function makeUnit(cls, name, x, y, side) {
   const c = CLASSES[cls];
   return { cls, name, x, y, side, hp: c.hp, maxHp: c.hp, atk: c.atk, move: c.move,
            acted: false, stunned: false, flash: 0, px: null, py: null, movedTiles: 0,
-           burn: 0, slowed: false, shield: 0, enraged: false, atkBonus: 0, lunge: null };
+           burn: 0, slowed: false, shield: 0, enraged: false, atkBonus: 0, lunge: null, surge: 0 };
 }
 
 function newGame(idx) {
@@ -36,19 +37,26 @@ function newGame(idx) {
   const m = MISSIONS[idx];
   undoMove = null; slowmo = 0;
   state = {
-    map: m.map, round: 1, over: false, weather: m.weather,
+    map: m.map, round: 1, over: false, weather: m.weather, bannerPower: 30,
     units: [
       ...m.allies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'ally')),
       ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
     ],
   };
+  // the claimed relic rides with the banner into every later battle
+  const relic = RELICS.find(r => r.id === progress.relic);
+  if (relic) for (const u of state.units) if (u.side === 'ally') {
+    if (relic.id === 'ember-heart') { u.maxHp += 5; u.hp += 5; }
+    if (relic.id === 'dawn-boots') u.move += 1;
+    if (relic.id === 'lantern-sigil') u.shield += 7;
+  }
   if (hardMode) for (const u of state.units) if (u.side === 'enemy') {
     u.maxHp = u.hp = Math.round(u.maxHp * 1.25); u.atkBonus = 1;
   }
   stats = { kills: 0, damage: 0, rounds: 1 };
   view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
            path: null, targets: null, particles: [], floats: [], rings: [], slashes: [],
-           projectiles: [], barks: [], threat: null, shake: 0, active: null, mode: 'move' };
+           projectiles: [], barks: [], threat: null, intents: null, shake: 0, active: null, mode: 'move' };
   $('mission-line').textContent = m.name + [' — rout the Ashen Warband', ' — hold the chapel', ' — the last stand'][idx]
     + ' · ' + m.weatherLabel;
   $('objective').textContent = m.objective + (hardMode ? ' · Hard' : '');
@@ -58,6 +66,8 @@ function newGame(idx) {
   $('overlay').classList.add('hidden');
   $('log').innerHTML = '';
   log(`<b>${m.name}</b> — the warband holds the far bank.`, 'sys');
+  if (relic) log(`${relic.icon} Relic carried: <b>${relic.name}</b> — ${relic.text}`, 'sys');
+  log('👁 Red arrows telegraph enemy intent — edit the future before it lands.', 'sys');
   startRound(true);
 }
 
@@ -65,7 +75,7 @@ function order() { return turnOrder(state.units); }
 function activeUnit() { return view.active; }
 
 function startRound(first = false) {
-  for (const u of state.units) { u.acted = false; u.movedTiles = 0; }
+  for (const u of state.units) { u.acted = false; u.movedTiles = 0; if (!first && u.surge > 0) u.surge--; }
   // fort healing at round start
   if (!first) for (const u of state.units) {
     const t = terrainAt(state, u.x, u.y);
@@ -85,12 +95,25 @@ function banner(text) {
 }
 
 function updateThreat() { view.threat = threatOn && !state.over ? threatTiles(state) : null; }
+// Intent telegraphs refresh whenever the board changes, so the arrows always
+// tell the truth about the current plan (kill/stun/block a foe, arrow dies).
+function updateIntents() { view.intents = intentOn && !state.over ? enemyIntents(state) : null; }
+function chargeBanner(amount) {
+  if (state.over) return;
+  const was = state.bannerPower;
+  state.bannerPower = Math.max(0, Math.min(100, state.bannerPower + amount));
+  if (was < 100 && state.bannerPower >= 100) {
+    banner('⚑  BANNER SURGE READY — press B!');
+    sfx.star();
+    log('⚑ <b>Banner Power full!</b> Press <b>B</b> to unleash the Surge: heal 5, shield 5, +2 damage.', 'sys');
+  }
+}
 
 function advance() {
   if (state.over) return;
   undoMove = null;
   clearModes();
-  updateThreat();
+  updateThreat(); updateIntents();
   const next = order().find(u => !u.acted);
   if (!next) { state.round++; startRound(); return; }
   view.active = next;
@@ -173,13 +196,19 @@ function refreshPanel() {
     if (u.shield) chips.push(`<span class="chip shield">🛡 Shield ${u.shield}</span>`);
     if (u.stunned) chips.push('<span class="chip stun">✦ Stunned</span>');
     if (u.enraged) chips.push('<span class="chip rage">♛ Enraged +3</span>');
+    if (u.surge > 0) chips.push(`<span class="chip surge">⚑ Surging +2 (${u.surge})</span>`);
+    const partner = bondPartner(state, u);
+    if (partner) chips.push(`<span class="chip bond">💛 Bonded with ${partner.name} (+5 hit)</span>`);
+    const carried = RELICS.find(r => r.id === progress.relic);
+    if (u.side === 'ally' && carried) chips.push(`<span class="chip relic">${carried.icon} ${carried.name}</span>`);
     $('unit-status').innerHTML = chips.join('');
     $('hp-fill').style.width = Math.max(0, u.hp / u.maxHp * 100) + '%';
     $('hp-text').textContent = `${u.hp} / ${u.maxHp} HP`;
     $('unit-stats').innerHTML =
       [['ATK', c.atk], ['DEF', c.def], ['MOVE', c.move], ['RANGE', c.range[0] === c.range[1] ? c.range[0] : c.range.join('–')]]
       .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
-    $('unit-ability').innerHTML = `<b>✦ ${c.ability}</b> — ${c.abilityText}`;
+    $('unit-ability').innerHTML = `<b>✦ ${c.ability}</b> — ${c.abilityText}` +
+      `<br><span title="Weapon advantage grants +2 damage and +10 hit: sword beats axe beats lance beats sword; bow beats tome beats staff beats bow.">${WEAPON_ICON[WEAPONS[u.cls]]} ${WEAPONS[u.cls]}</span> beats ${{ sword: '🪓 axe', axe: '➤ lance', lance: '🗡 sword', bow: '📖 tome', tome: '✚ staff', staff: '➶ bow' }[WEAPONS[u.cls]]}`;
     $('unit-quote').textContent = (PERSONALITIES[u.name] || {}).quote || '';
     drawPortrait(u);
   }
@@ -194,6 +223,10 @@ function refreshPanel() {
   $('btn-wait').disabled = !mine;
   $('btn-end').disabled = !mine;
   $('btn-undo').disabled = !(mine && undoMove && undoMove.unit === a);
+  $('banner-fill').style.width = state.bannerPower + '%';
+  $('banner-meter').classList.toggle('full', state.bannerPower >= 100);
+  $('banner-label').textContent = `⚑ Banner ${Math.floor(state.bannerPower)}`;
+  $('btn-surge').disabled = !(mine && state.bannerPower >= 100);
 }
 
 // Painted portrait of the inspected unit, drawn with the same sprite art.
@@ -321,6 +354,8 @@ function dealDamage(attacker, defender, opts = {}) {
   const crit = rng() * 100 < f.crit;
   let dmg = crit ? Math.round(f.dmg * 1.6) : f.dmg;
   if (f.flank) addFloat(defender, 'FLANK +3', '#8fd0ff', 16);
+  if (f.advantage) addFloat(defender, `${WEAPON_ICON[WEAPONS[attacker.cls]]} ADVANTAGE +2`, '#c9b8ff', 15);
+  if (f.bond) addFloat(attacker, '💛', '#ffc4d8', 17);
   if (defender.shield > 0) {
     const absorbed = Math.min(defender.shield, dmg);
     defender.shield -= absorbed; dmg -= absorbed;
@@ -329,7 +364,8 @@ function dealDamage(attacker, defender, opts = {}) {
   }
   defender.hp = Math.max(0, defender.hp - dmg);
   if (crit) view.shake = Math.max(view.shake, 5);
-  if (attacker.side === 'ally') stats.damage += dmg;
+  if (attacker.side === 'ally') { stats.damage += dmg; chargeBanner(dmg * 1.1 + (crit ? 4 : 0)); }
+  if (defender.side === 'ally') chargeBanner(dmg * 0.9); // pain feeds the banner too
   addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 28 : 22);
   burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 30 : 17);
   slash(defender, crit ? '#ffb03a' : '#ffe9b8');
@@ -341,7 +377,7 @@ function dealDamage(attacker, defender, opts = {}) {
     burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
     addFloat(defender, 'FALLEN', '#ff8a7a', 20);
     log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
-    if (attacker.side === 'ally') stats.kills++;
+    if (attacker.side === 'ally') { stats.kills++; chargeBanner(16); }
     bark(attacker, 'kill');
     if (defender.cls === 'warlord') { // kill-cam: slow-mo + fanfare for the boss
       view.shake = Math.max(view.shake, 9);
@@ -382,6 +418,22 @@ function checkEnd() {
      [state.units.filter(u => u.side === 'ally' && u.hp > 0).length, 'Heroes standing']]
     .map(([v, k]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
   $('btn-next-mission').style.display = win && missionIdx < MISSIONS.length - 1 ? '' : 'none';
+  // relic draft: a little run-structure — claim one, it carries onward
+  const draft = $('relic-choice'), cards = $('relic-cards');
+  draft.classList.toggle('hidden', !win);
+  cards.innerHTML = '';
+  if (win) for (const r of RELICS) {
+    const b = document.createElement('button');
+    b.className = 'relic-card' + (progress.relic === r.id ? ' sel' : '');
+    b.innerHTML = `<div class="relic-icon">${r.icon}</div><div class="relic-name">${r.name}</div><div class="relic-text">${r.text}</div>`;
+    b.onclick = () => {
+      progress.relic = r.id; saveProgress(); sfx.relic();
+      cards.querySelectorAll('.relic-card').forEach(c => c.classList.remove('sel'));
+      b.classList.add('sel');
+      $('overlay-text').textContent = `${r.icon} ${r.name} claimed — ${r.text} It rides with the banner into the next battle.`;
+    };
+    cards.appendChild(b);
+  }
   setTimeout(() => $('overlay').classList.remove('hidden'), SHOT ? 0 : 900);
   return true;
 }
@@ -509,7 +561,7 @@ canvas.addEventListener('mousemove', e => {
       const f = forecast(state, u, occ, { bonus: u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0 });
       const terr = terrainAt(state, occ.x, occ.y);
       fc.innerHTML = `<div class="fc-title">⚔ ${u.name} → ${occ.name}</div>
-        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%${f.flank ? ' · <b class="good">FLANK +3</b>' : ''}<br>
+        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%${f.flank ? ' · <b class="good">FLANK +3</b>' : ''}${f.advantage ? ` · <b class="good">${WEAPON_ICON[WEAPONS[u.cls]]} ADVANTAGE +2</b>` : ''}${f.bond ? ` · 💛 ${f.bond.name}` : ''}${u.surge > 0 ? ' · ⚑ SURGE +2' : ''}<br>
         ${occ.name}: ${occ.hp} HP${f.shield ? ' + 🛡' + f.shield : ''} on ${terr.name}${terr.def || terr.avoid ? ` (+${terr.def} DEF, +${terr.avoid} avoid)` : ''}${f.lethal ? ' · <b class="bad">lethal!</b>' : ''}`;
       const r = canvas.getBoundingClientRect(), wrap = $('board-wrap').getBoundingClientRect();
       fc.style.left = Math.min(wrap.width - 220, (t.x + 1) / COLS * r.width + (r.left - wrap.left) + 8) + 'px';
@@ -545,7 +597,7 @@ canvas.addEventListener('click', e => {
     animateMove(u, node.path, () => {
       busy = false;
       log(`<b class="ally">${u.name}</b> moves to the ${terrainAt(state, u.x, u.y).name.toLowerCase()}.`);
-      updateThreat();
+      updateThreat(); updateIntents();
       selectUnit(u);
       view.reachable = new Map([[key(u.x, u.y), { x: u.x, y: u.y, cost: 0, path: [key(u.x, u.y)] }]]);
       refreshPanel();
@@ -586,7 +638,7 @@ $('btn-undo').onclick = () => {
   u.x = undoMove.x; u.y = undoMove.y; u.movedTiles = undoMove.movedTiles;
   u.px = u.py = null; undoMove = null; sfx.select();
   log(`<b class="ally">${u.name}</b> steps back — move undone.`, 'sys');
-  updateThreat(); selectUnit(u);
+  updateThreat(); updateIntents(); selectUnit(u);
 };
 function toggleThreat() {
   threatOn = !threatOn;
@@ -595,6 +647,30 @@ function toggleThreat() {
   if (threatOn) log('⚠ Hatched tiles: every foe could strike there next turn.', 'sys');
 }
 $('btn-threat').onclick = toggleThreat;
+function toggleIntent() {
+  intentOn = !intentOn;
+  $('btn-intent').classList.toggle('armed', intentOn);
+  updateIntents(); sfx.select();
+  if (intentOn) log('👁 Enemy intent shown: red arrows mark whom each foe means to strike, and for how much.', 'sys');
+}
+$('btn-intent').onclick = toggleIntent;
+// Banner Surge: the army-wide power moment, charged by the fighting itself.
+function unleashSurge() {
+  const u = activeUnit();
+  if (!u || u.side !== 'ally' || busy || state.over || state.bannerPower < 100) return;
+  state.bannerPower = 0;
+  banner('⚑  BANNER SURGE!');
+  sfx.surge(); view.shake = Math.max(view.shake, 6);
+  for (const a of state.units) if (a.side === 'ally' && a.hp > 0) {
+    a.hp = Math.min(a.maxHp, a.hp + 5); a.shield += 5; a.surge = 2;
+    addFloat(a, '⚑ +5 🛡+5', '#ffe2a0', 18);
+    rise(a, '#ffd94a', 16); ring(a, '#ffd94a', 52);
+  }
+  bark(u, 'crit');
+  log('⚑ <b>Banner Surge!</b> Every hero heals 5, gains a 5 shield and +2 damage for 2 rounds.', 'sys');
+  updateIntents(); refreshPanel();
+}
+$('btn-surge').onclick = unleashSurge;
 $('btn-tutorial-ok').onclick = dismissTutorial;
 
 // ---- campaign map: pick a mission, stars persist between visits ----
@@ -638,6 +714,8 @@ document.addEventListener('keydown', e => {
   else if ((e.key === 'q' || e.key === 'Q') && !$('btn-ability').disabled) $('btn-ability').click();
   else if ((e.key === 'u' || e.key === 'U') && !$('btn-undo').disabled) $('btn-undo').click();
   else if (e.key === 't' || e.key === 'T') toggleThreat();
+  else if (e.key === 'i' || e.key === 'I') toggleIntent();
+  else if ((e.key === 'b' || e.key === 'B') && !$('btn-surge').disabled) unleashSurge();
   else if (e.key === ' ' && !$('btn-wait').disabled) { e.preventDefault(); $('btn-wait').click(); }
   else if (e.key === 'Escape' && u && u.side === 'ally' && !busy) selectUnit(u);
 });
@@ -649,7 +727,7 @@ function stageShot(kind) {
   if (kind === 'cover' || kind === 'combat' || kind === 'ability' || kind === 'victory') {
     state.round = 3; stats.rounds = 3;
     const moves = [
-      ['Ser Bram', 6, 4], ['Wren', 5, 6], ['Tamsin', 4, 2], ['Odo', 3, 5], ['Sister Pell', 2, 6],
+      ['Ser Bram', 6, 4], ['Wren', 6, 5], ['Tamsin', 4, 2], ['Odo', 3, 5], ['Sister Pell', 2, 6],
       ['Skitter', 6, 3], ['Mog', 7, 4], ['Peb', 9, 3], ['Vex', 9, 6], ['Harg', 8, 5], ['Warlord Varg', 9, 4],
     ];
     for (const [n, x, y] of moves) { const u = byName(n); if (u) { u.x = x; u.y = y; } }
@@ -674,7 +752,10 @@ function stageShot(kind) {
     rise(byName('Sister Pell'), '#ffe9a8', 10);
     log('<b class="ally">Ser Bram</b> flanks <b class="enemy">Mog</b> — +3 damage!');
     log('<b class="enemy">Mog</b> is 🔥 burning.');
-    threatOn = true; $('btn-threat').classList.add('armed'); updateThreat();
+    // intent arrows carry the cover now; threat hatch would only add noise
+    state.bannerPower = 100; // Surge ready — the meter glows on the cover
+    log('⚑ <b>Banner Power full!</b> Press <b>B</b> to unleash the Surge.', 'sys');
+    log('💛 <b class="ally">Ser Bram</b> and <b class="ally">Wren</b> fight bonded, shoulder to shoulder.');
     bark(u, 'crit');
   } else if (kind === 'combat') {
     const u = byName('Odo');
@@ -715,8 +796,11 @@ function stageShot(kind) {
   } else if (kind === 'victory') {
     for (const e of state.units) if (e.side === 'enemy') e.hp = 0;
     stats.kills = 6; stats.damage = 118;
-    checkEnd();
+    checkEnd(); // victory card now includes the relic draft
   }
+  if (kind === 'combat') state.bannerPower = 74;
+  if (kind === 'ability') state.bannerPower = 58;
+  updateIntents(); // telegraphs must match the staged board
   refreshPanel();
 }
 
