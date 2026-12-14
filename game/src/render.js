@@ -238,7 +238,7 @@ const CLASS_ICON = {
 // hy = head centre. Base = ears/skin/eyes/brows; trim (drawn after class
 // headgear) = hair, beard, mouth and each character's signature mark.
 function drawFaceBase(ctx, cx, hy, f) {
-  const outline = 'rgba(24,16,26,0.85)';
+  const outline = 'rgba(52,36,44,0.55)'; // v9: hairline coloured ink, never black
   // ears — pointy for goblin skirmishers, round for everyone else
   ctx.fillStyle = f.skin; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
   for (const s of [-1, 1]) {
@@ -250,15 +250,15 @@ function drawFaceBase(ctx, cx, hy, f) {
     }
     ctx.closePath(); ctx.fill(); ctx.stroke();
   }
-  // head with jaw shading and warm rim light
-  ctx.fillStyle = f.skin; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(cx, hy, 9.8, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = 'rgba(120,60,30,0.18)';
-  ctx.beginPath(); ctx.arc(cx, hy + 3.4, 8.2, 0.35, Math.PI - 0.35); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,196,110,0.8)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, hy, 9.8, -2.4, -0.9); ctx.stroke();
-  // cheeks
-  ctx.fillStyle = 'rgba(232,120,90,0.28)';
+  // head: elongated oval with a soft jaw (storybook proportions, not chibi)
+  ctx.fillStyle = f.skin; ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.ellipse(cx, hy, 8.9, 10.6, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(120,60,30,0.13)'; // cel shade under the jaw line
+  ctx.beginPath(); ctx.ellipse(cx + 1.6, hy + 4.6, 7.2, 6.4, 0, 0.25, Math.PI - 0.5); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,205,130,0.65)'; ctx.lineWidth = 1.6; // dusk rim light
+  ctx.beginPath(); ctx.ellipse(cx, hy, 8.9, 10.6, 0, -2.45, -1.15); ctx.stroke();
+  // cheeks — a whisper of blush, not stickers
+  ctx.fillStyle = 'rgba(232,120,90,0.16)';
   for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + s * 6.2, hy + 3.4, 2.4, 1.5, 0, 0, 7); ctx.fill(); }
   if (f.freckles) {
     ctx.fillStyle = 'rgba(150,80,40,0.75)';
@@ -269,18 +269,29 @@ function drawFaceBase(ctx, cx, hy, f) {
   // nose
   ctx.strokeStyle = 'rgba(110,60,35,0.65)'; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(cx + 0.6, hy + 0.6); ctx.lineTo(cx - 0.4, hy + 3); ctx.stroke();
-  // eyes: almond white, coloured iris, highlight — expression tilts them
+  // eyes: storybook almond — a tapered ink shape with a coloured iris,
+  // no cartoon sclera. The upper lid line carries the expression.
   const angry = f.expr === 'angry' || f.expr === 'menacing';
   for (const s of [-1, 1]) {
-    const ex = cx + s * 3.7, ey = hy - 0.6;
-    ctx.fillStyle = '#fdf6ea';
-    ctx.beginPath(); ctx.ellipse(ex, ey, 2.1, angry ? 1.5 : 1.9, s * (angry ? -0.35 : 0), 0, 7); ctx.fill();
+    const ex = cx + s * 3.6, ey = hy - 0.4;
+    const tilt = angry ? s * 0.38 : f.expr === 'sly' ? s * 0.14 : 0;
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(tilt);
     ctx.fillStyle = f.glowEye && s < 0 ? '#ff3a2a' : f.eyes;
-    ctx.beginPath(); ctx.arc(ex, ey + 0.15, 1.25, 0, 7); ctx.fill();
-    ctx.fillStyle = '#1a1210';
-    ctx.beginPath(); ctx.arc(ex, ey + 0.15, 0.62, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
-    ctx.beginPath(); ctx.arc(ex - 0.45, ey - 0.4, 0.42, 0, 7); ctx.fill();
+    ctx.beginPath(); // almond, pointed at both corners
+    ctx.moveTo(-2.15, 0);
+    ctx.quadraticCurveTo(0, angry ? -1.5 : -2.15, 2.15, 0);
+    ctx.quadraticCurveTo(0, angry ? 1.15 : 1.65, -2.15, 0);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(22,14,18,0.92)'; // pupil
+    ctx.beginPath(); ctx.ellipse(0, 0.05, 0.72, angry ? 0.85 : 1.1, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,252,240,0.95)'; // catchlight
+    ctx.beginPath(); ctx.arc(-0.55, -0.62, 0.42, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(46,30,36,0.8)'; ctx.lineWidth = 0.95; ctx.lineCap = 'round';
+    ctx.beginPath(); // tapered upper lid, flicked at the outer corner
+    ctx.moveTo(-2.3, 0.15);
+    ctx.quadraticCurveTo(0, angry ? -1.9 : -2.6, 2.3, -0.1);
+    ctx.lineTo(2.85, -0.75); ctx.stroke();
+    ctx.restore();
     if (f.glowEye && s < 0) { // Varg's ember eye smoulders through the gloom
       const g = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 6.5);
       g.addColorStop(0, 'rgba(255,90,50,0.75)'); g.addColorStop(1, 'rgba(255,60,40,0)');
@@ -305,7 +316,7 @@ function drawFaceBase(ctx, cx, hy, f) {
 }
 
 function drawFaceTrim(ctx, u, cx, hy, f, time) {
-  const outline = 'rgba(24,16,26,0.85)';
+  const outline = 'rgba(52,36,44,0.55)';
   ctx.lineCap = 'round';
   // ---- hair (fringe + sides show under every helm, cap and hat) ----
   ctx.fillStyle = f.hair; ctx.strokeStyle = outline; ctx.lineWidth = 1;
@@ -413,9 +424,15 @@ function drawFaceTrim(ctx, u, cx, hy, f, time) {
   const my = hy + 5.1;
   ctx.strokeStyle = 'rgba(90,40,30,0.9)'; ctx.lineWidth = 1.5;
   if (f.expr === 'grin' || f.expr === 'wild') {
-    ctx.fillStyle = '#6e2f26';
-    ctx.beginPath(); ctx.arc(cx, my - 0.8, 3.6, 0.12, Math.PI - 0.12); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#fdf6ea'; ctx.fillRect(cx - 3.2, my - 0.8, 6.4, 1.9); // teeth
+    // open storybook smile: dark mouth, one soft tooth line, tongue hint
+    ctx.fillStyle = '#7a3a30';
+    ctx.beginPath(); ctx.moveTo(cx - 3.4, my - 0.7);
+    ctx.quadraticCurveTo(cx, my + 4.4, cx + 3.4, my - 0.7);
+    ctx.quadraticCurveTo(cx, my + 0.6, cx - 3.4, my - 0.7); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(253,246,234,0.92)';
+    ctx.beginPath(); ctx.moveTo(cx - 2.9, my - 0.55);
+    ctx.quadraticCurveTo(cx, my + 0.55, cx + 2.9, my - 0.55);
+    ctx.quadraticCurveTo(cx, my + 1.35, cx - 2.9, my - 0.55); ctx.closePath(); ctx.fill();
   } else if (f.expr === 'angry' || f.expr === 'menacing') {
     ctx.beginPath(); ctx.moveTo(cx - 3, my + 1.2); ctx.quadraticCurveTo(cx, my - 1.1, cx + 3, my + 1.2); ctx.stroke();
   } else if (f.expr === 'sly') {
@@ -520,10 +537,10 @@ function drawFaceTrim(ctx, u, cx, hy, f, time) {
 // Hand-painted storybook feel, ornate silhouettes: every weapon is a
 // designed object (recurve bow, fuller sword, gnarled staff, chained
 // censer), and outfits layer cloak trim, pauldrons, pouches and boots.
-const INK = 'rgba(34,22,34,0.88)'; // coloured outline, never pure black
+const INK = 'rgba(52,36,44,0.62)'; // v9 hairline coloured ink, never black
 function limb(ctx, x0, y0, x1, y1, w, sleeve, skin) {
   ctx.lineCap = 'round';
-  ctx.strokeStyle = INK; ctx.lineWidth = w + 2.2;
+  ctx.strokeStyle = INK; ctx.lineWidth = w + 1.15; // thin ink edge, shape does the work
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
   ctx.strokeStyle = sleeve; ctx.lineWidth = w;
   ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
@@ -1057,15 +1074,48 @@ function drawOutfit(ctx, u, cx, cy, time, c, face) {
   }
 }
 
-export function drawUnitBody(ctx, u, cx, cy, time) {
+// ---- v9 art direction: tapered-ink storybook ---------------------------
+// One style, applied everywhere: elongated proportions, flat colour
+// blocking with soft cel shade, hairline coloured outlines (shape and
+// palette separate forms, not thick black strokes), and a distinct
+// silhouette per class — broad knight, willowy archer, hulking brute,
+// crouched skirmisher — readable before you see a single detail.
+// thinInk wraps the context so every stroke the unit art lays down is
+// scaled to a hairline; fills and colour blocking carry the drawing.
+function thinInk(ctx) {
+  return new Proxy(ctx, {
+    get(t, p) { const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; },
+    set(t, p, v) { t[p] = p === 'lineWidth' ? Math.max(0.5, v * 0.52) : v; return true; },
+  });
+}
+const BUILDS = { // width / height / lean — the silhouette is the character
+  knight:  { w: 1.05, h: 1.04, lean: 0 },
+  lancer:  { w: 0.87, h: 1.15, lean: -0.035 }, // coiled, forward
+  archer:  { w: 0.85, h: 1.11, lean: 0.02 },   // willowy
+  mage:    { w: 0.91, h: 1.13, lean: 0.045 },  // tall, slight hunch
+  cleric:  { w: 0.97, h: 1.01, lean: 0 },      // soft, grounded
+  brute:   { w: 1.24, h: 1.03, lean: 0.03 },   // hulking
+  skirm:   { w: 0.81, h: 0.93, lean: -0.06 },  // small, crouched
+  hexer:   { w: 0.83, h: 1.17, lean: 0.05 },   // gaunt, looming
+  slinger: { w: 0.89, h: 1.03, lean: -0.02 },
+  warlord: { w: 1.17, h: 1.15, lean: 0 },      // massive and upright
+};
+
+export function drawUnitBody(rawCtx, u, cx, cy, time, opts = {}) {
+  const ctx = thinInk(rawCtx);
   const c = CLASSES[u.cls];
   const boss = !!c.boss;
-  const S = boss ? 1.34 : 1.16; // sprite scale — units must read at a glance
-  const bob = Math.sin(time / 480 + u.x * 1.7 + u.y) * 1.7;
+  const build = BUILDS[u.cls] || { w: 0.95, h: 1.06, lean: 0 };
+  const S = boss ? 1.27 : 1.09; // sprite scale — units must read at a glance
+  const bob = opts.bust ? 0 : Math.sin(time / 480 + u.x * 1.7 + u.y) * 1.7;
   cy += bob;
   const breathe = 1 + Math.sin(time / 720 + u.x * 2.1) * 0.012; // idle life
   ctx.save();
-  ctx.translate(cx, cy); ctx.scale(S * breathe, S / breathe); ctx.translate(-cx, -cy);
+  ctx.translate(cx, cy);
+  ctx.rotate(build.lean);
+  // elongated storybook proportions: narrower, taller than the old chibi cut
+  ctx.scale(S * breathe * build.w * 0.95, (S / breathe) * build.h * 1.07);
+  ctx.translate(-cx, -cy);
   // boss dread aura (flares when enraged)
   if (boss) {
     const pulse = (u.enraged ? 0.95 : 0.5) + Math.sin(time / (u.enraged ? 190 : 380)) * 0.22;
@@ -1074,6 +1124,7 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
     ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, cy + 4, 44, 0, 7); ctx.fill();
   }
   // soft contact shadow + long dusk shadow stretching from the sunset
+  if (!opts.bust) {
   const sh = ctx.createRadialGradient(cx + 3, cy + 26, 2, cx + 3, cy + 26, 26);
   sh.addColorStop(0, 'rgba(8,6,16,0.52)'); sh.addColorStop(1, 'rgba(8,6,16,0)');
   ctx.fillStyle = sh;
@@ -1082,12 +1133,12 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   ctx.beginPath();
   ctx.moveTo(cx - 9, cy + 27); ctx.lineTo(cx + 34, cy + 40); ctx.lineTo(cx + 44, cy + 34); ctx.lineTo(cx + 10, cy + 24);
   ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = u.side === 'ally' ? '#8fd0ff' : '#ff9a86'; ctx.lineWidth = 3.2;
+  ctx.strokeStyle = u.side === 'ally' ? 'rgba(143,208,255,0.85)' : 'rgba(255,154,134,0.85)';
+  ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.ellipse(cx, cy + 24, 23, 8.5, 0, 0, 7); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.ellipse(cx, cy + 24, 19.5, 6.8, 0, 0, 7); ctx.stroke();
+  }
   const face = faceFor(u); // every character wears their own face
-  const outline = 'rgba(24,16,26,0.85)';
+  const outline = 'rgba(52,36,44,0.55)';
   // flowing cloak behind
   const sway = Math.sin(time / 620 + u.x) * 2.2;
   ctx.fillStyle = c.dark; ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
@@ -1112,9 +1163,9 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   ctx.strokeStyle = outline; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(cx, cy - 11.4, 2.7, 0, 7); ctx.fill(); ctx.stroke();
   if (u.cls === 'archer' || u.cls === 'slinger') drawQuiver(ctx, cx, cy, time);
-  // tunic with painted shading
+  // tunic: flat colour blocking, cel shade only at the hem (v9 palette discipline)
   const tg = ctx.createLinearGradient(cx - 12, cy - 12, cx + 12, cy + 24);
-  tg.addColorStop(0, c.color); tg.addColorStop(1, c.dark);
+  tg.addColorStop(0, c.color); tg.addColorStop(0.74, c.color); tg.addColorStop(1, c.dark);
   ctx.fillStyle = tg;
   ctx.beginPath(); ctx.moveTo(cx - 11, cy + 23); ctx.quadraticCurveTo(cx - 12, cy - 4, cx - 6, cy - 11);
   ctx.lineTo(cx + 6, cy - 11); ctx.quadraticCurveTo(cx + 12, cy - 4, cx + 11, cy + 23); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1142,8 +1193,8 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
       const hg = ctx.createLinearGradient(cx - 10, cy - 32, cx + 10, cy - 18);
       hg.addColorStop(0, steel); hg.addColorStop(1, steelD);
       ctx.fillStyle = hg; ctx.strokeStyle = outline; ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.arc(cx, cy - 21, 10.5, Math.PI, 0); ctx.fill(); ctx.stroke();
-      ctx.fillRect(cx - 10.5, cy - 22.5, 21, 4.5);
+      ctx.beginPath(); ctx.ellipse(cx, cy - 23, 10.2, 9.4, 0, Math.PI, 0); ctx.fill(); ctx.stroke();
+      ctx.fillRect(cx - 10.2, cy - 24.6, 20.4, 3.6); // brow band sits above the eyes
       if (u.cls === 'knight') {
         ctx.fillStyle = '#e0653a';
         ctx.beginPath(); ctx.moveTo(cx - 2, cy - 32); ctx.quadraticCurveTo(cx + 14, cy - 36, cx + 15, cy - 24);
@@ -1219,10 +1270,10 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
     }
     case 'cleric': {
       ctx.fillStyle = '#f7efdb'; ctx.strokeStyle = outline; ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.arc(cx, cy - 22, 10.5, Math.PI, 0); ctx.fill(); ctx.stroke();
-      ctx.fillRect(cx - 10.5, cy - 23.5, 21, 4.5);
+      ctx.beginPath(); ctx.ellipse(cx, cy - 23, 10.2, 9.4, 0, Math.PI, 0); ctx.fill(); ctx.stroke();
+      ctx.fillRect(cx - 10.2, cy - 24.6, 20.4, 3.6);
       ctx.strokeStyle = '#e8b44a'; ctx.lineWidth = 1.6; // veil trim
-      ctx.beginPath(); ctx.moveTo(cx - 10.5, cy - 19.4); ctx.lineTo(cx + 10.5, cy - 19.4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 10.2, cy - 21.2); ctx.lineTo(cx + 10.2, cy - 21.2); ctx.stroke();
       drawCenser(ctx, u, cx, cy, time);
       break;
     }
@@ -1234,6 +1285,121 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
     ctx.fillText('✦ ✦', cx, cy - 46 + Math.sin(time / 200) * 2.5);
   }
   ctx.restore();
+}
+
+// ---- v9 bust portraits ---------------------------------------------------
+// The victory lineup and panel portrait: a large head-and-shoulders bust in
+// an arched gilt frame, halo and a personal motif behind each hero — dawn
+// rays for Wren, falling leaves for Tamsin, stars for Odo, lantern glow for
+// Pell, the banner itself for Bram. Same sprite art, composed like a
+// storybook plate instead of a cropped token.
+const BUST_MOTIF = {
+  'Ser Bram': 'banner', 'Wren': 'rays', 'Tamsin': 'leaves',
+  'Odo': 'stars', 'Sister Pell': 'lantern', 'Warlord Varg': 'embers',
+};
+export function drawBustPortrait(ctx, u, w, h, time = 900) {
+  const c = CLASSES[u.cls];
+  const cx = w / 2, headY = h * 0.405;
+  // dusk backdrop: deep plum rising into the hero's own colour
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#2c2140'); bg.addColorStop(0.55, '#241a34'); bg.addColorStop(1, '#171020');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  const halo = ctx.createRadialGradient(cx, headY, 4, cx, headY, w * 0.62);
+  halo.addColorStop(0, c.color + 'cc'); halo.addColorStop(0.55, c.color + '44'); halo.addColorStop(1, c.color + '00');
+  ctx.fillStyle = halo; ctx.fillRect(0, 0, w, h);
+  // pale moon disc behind the head — every plate shares the same dusk
+  ctx.fillStyle = 'rgba(246,232,200,0.16)';
+  ctx.beginPath(); ctx.arc(cx, headY, w * 0.335, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(246,232,200,0.35)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, headY, w * 0.335, 0, 7); ctx.stroke();
+  // personal motif
+  const motif = BUST_MOTIF[u.name] || 'stars';
+  ctx.save();
+  if (motif === 'rays') { // Wren: dawn rays fanning out
+    ctx.strokeStyle = 'rgba(255,214,130,0.4)'; ctx.lineWidth = Math.max(1, w * 0.008); ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * (0.08 + i * 0.105);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * w * 0.37, headY - Math.sin(a) * w * 0.37);
+      ctx.lineTo(cx + Math.cos(a) * w * 0.52, headY - Math.sin(a) * w * 0.52);
+      ctx.stroke();
+    }
+  } else if (motif === 'banner') { // Bram: the tattered banner behind him
+    ctx.fillStyle = 'rgba(156,47,47,0.5)';
+    ctx.beginPath();
+    ctx.moveTo(cx - w * 0.30, h * 0.06); ctx.lineTo(cx + w * 0.30, h * 0.06);
+    ctx.lineTo(cx + w * 0.30, h * 0.30); ctx.lineTo(cx + w * 0.15, h * 0.22);
+    ctx.lineTo(cx, h * 0.32); ctx.lineTo(cx - w * 0.15, h * 0.22);
+    ctx.lineTo(cx - w * 0.30, h * 0.30); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,233,184,0.75)';
+    ctx.font = `bold ${Math.round(w * 0.11)}px Georgia`; ctx.textAlign = 'center';
+    ctx.fillText('⚑', cx, h * 0.185);
+  } else if (motif === 'leaves') { // Tamsin: yew leaves drifting down
+    for (let i = 0; i < 14; i++) {
+      const lx = hash(i, 7, 3) * w, ly = hash(3, i, 9) * h * 0.8;
+      ctx.save(); ctx.translate(lx, ly); ctx.rotate(hash(i, i, 5) * 3);
+      ctx.fillStyle = `rgba(150,210,110,${0.35 + hash(i, 1, 2) * 0.4})`;
+      ctx.beginPath(); ctx.ellipse(0, 0, w * 0.028, w * 0.013, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+  } else if (motif === 'lantern') { // Pell: lantern glows at the shoulders
+    for (const s of [-1, 1]) {
+      const lx = cx + s * w * 0.38, ly = h * 0.30;
+      const g = ctx.createRadialGradient(lx, ly, 1, lx, ly, w * 0.17);
+      g.addColorStop(0, 'rgba(255,232,170,0.95)'); g.addColorStop(1, 'rgba(255,190,90,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lx, ly, w * 0.17, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath(); ctx.ellipse(lx, ly, w * 0.035, w * 0.05, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(120,80,30,0.8)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(lx, ly - w * 0.05); ctx.lineTo(lx, ly - w * 0.11); ctx.stroke();
+    }
+  } else { // stars / embers: scattered sparks (Odo, Varg, everyone else)
+    for (let i = 0; i < 22; i++) {
+      const sx = hash(i, 11, 4) * w, sy = hash(5, i, 6) * h * 0.75;
+      ctx.fillStyle = motif === 'embers'
+        ? `rgba(255,${120 + hash(i, 2, 8) * 80 | 0},70,${0.4 + hash(i, 3, 1) * 0.5})`
+        : `rgba(255,240,200,${0.3 + hash(i, 3, 1) * 0.55})`;
+      ctx.beginPath(); ctx.arc(sx, sy, 0.8 + hash(i, 9, 2) * w * 0.008, 0, 7); ctx.fill();
+    }
+  }
+  ctx.restore();
+  // the bust itself: head and shoulders fill the plate, weapon cropped
+  // by the frame edge like a painted portrait
+  const k = w / 76;
+  ctx.save();
+  ctx.translate(cx, headY); ctx.scale(k, k); ctx.translate(-cx, -headY);
+  drawUnitBody(ctx, { ...u, shield: 0, burn: 0, slowed: false, stunned: false },
+               cx, headY + 21, time, { bust: true });
+  ctx.restore();
+  // vignette so the plate edges fall into dusk
+  const vg = ctx.createRadialGradient(cx, h * 0.45, w * 0.3, cx, h * 0.5, w * 0.85);
+  vg.addColorStop(0, 'rgba(10,6,18,0)'); vg.addColorStop(1, 'rgba(10,6,18,0.5)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+  // arched gilt frame: outer hairline, inner hairline, corner diamonds,
+  // class medallion seated on the bottom rail
+  const arch = (inset) => {
+    const x0 = inset, x1 = w - inset, y1 = h - inset, r = (x1 - x0) / 2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y1); ctx.lineTo(x0, inset + r);
+    ctx.arc(cx, inset + r, r, Math.PI, 0);
+    ctx.lineTo(x1, y1); ctx.closePath();
+  };
+  ctx.strokeStyle = 'rgba(232,180,74,0.9)'; ctx.lineWidth = Math.max(1.4, w * 0.011);
+  arch(Math.max(2, w * 0.016)); ctx.stroke();
+  ctx.strokeStyle = 'rgba(232,180,74,0.4)'; ctx.lineWidth = 1;
+  arch(Math.max(5, w * 0.045)); ctx.stroke();
+  ctx.fillStyle = '#e8b44a';
+  for (const [dx, dy] of [[0.045, 0.955], [0.955, 0.955]]) {
+    ctx.save(); ctx.translate(w * dx, h * dy); ctx.rotate(Math.PI / 4);
+    const s = w * 0.022; ctx.fillRect(-s / 2, -s / 2, s, s); ctx.restore();
+  }
+  const mr = w * 0.085;
+  ctx.fillStyle = '#241a34'; ctx.strokeStyle = 'rgba(232,180,74,0.9)';
+  ctx.lineWidth = Math.max(1.2, w * 0.009);
+  ctx.beginPath(); ctx.arc(cx, h - mr * 0.55, mr, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffe9b8'; ctx.textAlign = 'center';
+  ctx.font = `bold ${Math.round(mr * 1.05)}px Georgia`;
+  ctx.fillText(CLASS_ICON[u.cls] || '✦', cx, h - mr * 0.55 + mr * 0.38);
 }
 
 function overlayTiles(ctx, tiles, fill, stroke, time, chevrons) {

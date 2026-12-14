@@ -1,7 +1,7 @@
 // Ashen Banner — game state, input, turn flow, enemy phase, screenshot staging.
 import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS, WEAPONS, WEAPON_ICON, RELICS, OMENS } from './config.js';
 import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key, threatTiles, enemyIntents, bondPartner } from './rules.js';
-import { drawBoard, drawUnitBody } from './render.js';
+import { drawBoard, drawUnitBody, drawBustPortrait } from './render.js';
 import { sfx, setSound } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -261,16 +261,9 @@ function drawPortrait(u) {
   if (k === portraitKey) return;
   portraitKey = k;
   const pc = $('portrait'), p = pc.getContext('2d');
-  const c = CLASSES[u.cls];
-  const g = p.createRadialGradient(36, 26, 6, 36, 40, 52);
-  g.addColorStop(0, c.color); g.addColorStop(1, '#211a30');
-  p.clearRect(0, 0, 72, 72); p.fillStyle = g; p.fillRect(0, 0, 72, 72);
-  p.fillStyle = 'rgba(255,190,110,0.25)';
-  p.beginPath(); p.arc(14, 10, 16, 0, 7); p.fill();
-  // zoom on the head so each character's distinct face fills the portrait
-  p.save(); p.translate(36, 31); p.scale(1.22, 1.22); p.translate(-36, -23);
-  drawUnitBody(p, { ...u, x: 0, y: 0, shield: 0, burn: 0, slowed: false, stunned: false }, 36, 42, 900);
-  p.restore();
+  p.clearRect(0, 0, pc.width, pc.height);
+  // v9: the same arched bust plate as the victory lineup, at panel size
+  drawBustPortrait(p, { ...u, x: 0, y: 0 }, pc.width, pc.height, 900);
 }
 
 function log(html, cls = '') {
@@ -464,19 +457,14 @@ function checkEnd() {
       `<div class="star-note">${['', 'A hard-won ford', 'A banner held high', 'A legend of the dusk'][stars]}${hardMode ? ' · Hard' : ''}</div>`
     : '';
   if (win && !SHOT) setTimeout(() => sfx.star(), 500);
-  // the company lineup: every hero's own face, fallen ones greyed
+  // the company lineup: large arched bust plates, each hero with their own
+  // motif and expression; the fallen are greyed with dignity
   const lineup = $('overlay-lineup'); lineup.innerHTML = '';
   for (const h of state.units.filter(u => u.side === 'ally')) {
     const wrap = document.createElement('div');
     wrap.className = 'face' + (h.hp > 0 ? '' : ' fallen');
-    const cv = document.createElement('canvas'); cv.width = cv.height = 84;
-    const p = cv.getContext('2d');
-    const g = p.createRadialGradient(42, 30, 6, 42, 46, 58);
-    g.addColorStop(0, CLASSES[h.cls].color); g.addColorStop(1, '#211a30');
-    p.fillStyle = g; p.fillRect(0, 0, 84, 84);
-    p.save(); p.translate(42, 40); p.scale(1.5, 1.5); p.translate(-42, -27);
-    drawUnitBody(p, { ...h, x: 0, y: 0, shield: 0, burn: 0, slowed: false, stunned: false }, 42, 46, 900);
-    p.restore();
+    const cv = document.createElement('canvas'); cv.width = 184; cv.height = 236;
+    drawBustPortrait(cv.getContext('2d'), { ...h, x: 0, y: 0 }, 184, 236, 900);
     const label = document.createElement('span');
     label.textContent = h.name.replace('Ser ', '').replace('Sister ', '');
     wrap.append(cv, label); lineup.appendChild(wrap);

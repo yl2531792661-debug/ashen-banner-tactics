@@ -116,7 +116,7 @@ h1 {
 
 #unit-head { display: flex; gap: 10px; align-items: center; margin-bottom: 5px; }
 #portrait {
-  width: 50px; height: 50px; flex: none; border-radius: 12px;
+  width: 54px; height: 66px; flex: none; border-radius: 27px 27px 10px 10px;
   border: 1px solid var(--gold); box-shadow: 0 4px 14px rgba(0,0,0,.5), inset 0 0 0 2px rgba(0,0,0,.35);
   background: radial-gradient(60px 60px at 50% 30%, #4a3a5e, #211a30);
 }
@@ -278,7 +278,7 @@ button.act.big { flex: none; padding: 12px 26px; font-size: 17px; }
   background:
     radial-gradient(420px 220px at 50% -8%, rgba(232,180,74,.30), transparent 65%),
     linear-gradient(180deg, #33284c, #1c1628);
-  border: 1px solid var(--gold); border-radius: 20px; padding: 30px 48px; max-width: 620px;
+  border: 1px solid var(--gold); border-radius: 20px; padding: 20px 38px 24px; max-width: 690px;
   box-shadow: 0 30px 80px rgba(0,0,0,.85), 0 0 60px rgba(232,180,74,.22);
 }
 #overlay-card::before { /* tattered banner draped over the verdict card */
@@ -288,30 +288,35 @@ button.act.big { flex: none; padding: 12px 26px; font-size: 17px; }
   clip-path: polygon(0 0, 100% 0, 100% 62%, 92% 100%, 82% 66%, 70% 100%, 58% 70%, 46% 100%, 34% 66%, 22% 100%, 12% 68%, 0 100%);
   text-shadow: 0 2px 8px rgba(0,0,0,.6);
 }
-#overlay-sigil { font-size: 60px; color: var(--gold); text-shadow: 0 0 34px rgba(232,180,74,.8); margin-top: 26px; }
+#overlay-sigil { font-size: 36px; color: var(--gold); text-shadow: 0 0 34px rgba(232,180,74,.8); margin-top: 30px; line-height: 1; }
 #overlay-title {
-  font-size: 46px; letter-spacing: 7px; margin: 6px 0;
+  font-size: 42px; letter-spacing: 7px; margin: 2px 0;
   background: linear-gradient(180deg, #ffe9b8, var(--gold) 60%, #b47a24);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 #overlay-stars { margin: 2px 0 8px; min-height: 8px; }
 #overlay-stars .star {
-  font-size: 44px; color: rgba(184,168,136,.28); display: inline-block; margin: 0 7px;
+  font-size: 34px; color: rgba(184,168,136,.28); display: inline-block; margin: 0 7px;
   animation: star-pop .55s cubic-bezier(.2,1.6,.4,1) both;
 }
 #overlay-stars .star.lit { color: var(--gold); text-shadow: 0 0 26px rgba(232,180,74,.85); }
 @keyframes star-pop { from { transform: scale(0) rotate(-40deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
 #overlay-stars .star-note { color: var(--dim); font-style: italic; font-size: 13.5px; margin-top: 2px; }
-#overlay-lineup { display: flex; justify-content: center; gap: 10px; margin: 4px 0 10px; }
+/* v9: arched bust plates — the company as a storybook gallery */
+#overlay-lineup { display: flex; justify-content: center; gap: 9px; margin: 6px 0 8px; }
 #overlay-lineup .face { text-align: center; }
 #overlay-lineup canvas {
-  width: 62px; height: 62px; border-radius: 50%;
-  border: 2px solid rgba(232,180,74,.75); box-shadow: 0 0 14px rgba(232,180,74,.35);
-  background: radial-gradient(circle at 50% 32%, #3d3358, #211a30);
+  width: 98px; height: 126px; display: block;
+  border-radius: 49px 49px 12px 12px;
+  box-shadow: 0 10px 26px rgba(0,0,0,.6), 0 0 18px rgba(232,180,74,.22);
+  background: #241a34;
 }
-#overlay-lineup .face.fallen canvas { filter: grayscale(1) brightness(.62); border-color: rgba(160,150,140,.5); box-shadow: none; }
-#overlay-lineup .face span { display: block; font-size: 11.5px; color: var(--dim); margin-top: 2px; }
-#overlay-lineup .face.fallen span { text-decoration: line-through; }
+#overlay-lineup .face.fallen canvas { filter: grayscale(.92) sepia(.25) brightness(.66); box-shadow: 0 8px 20px rgba(0,0,0,.55); }
+#overlay-lineup .face span {
+  display: block; font-size: 13px; letter-spacing: 1.6px; text-transform: uppercase;
+  color: #ffe9b8; margin-top: 5px;
+}
+#overlay-lineup .face.fallen span { color: rgba(200,188,168,.55); }
 #overlay-text { color: #d9cba6; font-style: italic; line-height: 1.6; margin-bottom: 16px; }
 #overlay-stats { display: flex; gap: 12px; justify-content: center; margin-bottom: 22px; }
 #overlay-stats .stat { background: rgba(0,0,0,.3); border-radius: 10px; padding: 9px 18px; }
