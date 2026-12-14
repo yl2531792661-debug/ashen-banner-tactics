@@ -50,6 +50,15 @@ export const BONDS = [
   ['Ser Bram', 'Wren'], ['Tamsin', 'Odo'], ['Ser Bram', 'Sister Pell'], ['Wren', 'Tamsin'],
 ];
 
+// Ash Omens: a roguelite-flavoured round modifier, announced each round
+// from round 2 — the battlefield itself keeps changing the terms.
+export const OMENS = [
+  { id: 'ember', icon: '🔥', name: 'Ember Wind', text: 'Heroes deal +1 damage this round.' },
+  { id: 'still', icon: '🕯', name: 'Still Ash', text: 'Heroes mend 2 HP as the round begins.' },
+  { id: 'dread', icon: '☠', name: 'Dread Gust', text: 'The warband deals +1 damage this round.' },
+  { id: 'lantern', icon: '🏮', name: 'Lantern Hour', text: 'Banner Power charges twice as fast.' },
+];
+
 // Relics: pick one after a victory; it rides with the banner into later
 // missions (a little run-structure spice, kept between visits).
 export const RELICS = [

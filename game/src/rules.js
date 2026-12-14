@@ -85,7 +85,10 @@ export function forecast(state, attacker, defender, opts = {}) {
   const advantage = WEAPON_BEATS[WEAPONS[attacker.cls]] === WEAPONS[defender.cls];
   const bond = bondPartner(state, attacker);
   // dread banner aura + warlord enrage + difficulty bonus + banner surge
-  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0) + (advantage ? 2 : 0) + (attacker.surge > 0 ? 2 : 0);
+  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0) + (advantage ? 2 : 0) + (attacker.surge > 0 ? 2 : 0)
+    + Math.max(0, (attacker.level || 1) - 1) // RPG growth: each level is +1 ATK
+    + (state.omen === 'ember' && attacker.side === 'ally' ? 1 : 0)
+    + (state.omen === 'dread' && attacker.side === 'enemy' ? 1 : 0);
   if (attacker.cls === 'warlord' && attacker.enraged) atkMod += 3;
   const aura = attacker.side === 'enemy' && attacker.cls !== 'warlord' &&
     state.units.some(u => u.hp > 0 && u.cls === 'warlord' && dist(u, attacker) <= 2);

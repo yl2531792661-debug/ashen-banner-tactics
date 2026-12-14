@@ -19,15 +19,25 @@ body {
 #topbar { display: flex; align-items: center; gap: 18px; }
 .brand { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
 .sigil {
+  /* the tattered banner itself: a torn pennant, our signature mark */
   font-size: 30px; color: #14101d; background: linear-gradient(160deg, var(--gold), var(--ember));
-  width: 52px; height: 52px; display: grid; place-items: center; border-radius: 12px;
-  box-shadow: 0 4px 18px rgba(224,101,58,.45), inset 0 1px 0 rgba(255,255,255,.5);
+  width: 56px; height: 52px; display: grid; place-items: center;
+  clip-path: polygon(0 0, 100% 6%, 78% 34%, 100% 58%, 80% 82%, 100% 100%, 0 100%);
+  filter: drop-shadow(0 4px 14px rgba(224,101,58,.55));
+  animation: sigil-wave 3.2s ease-in-out infinite; transform-origin: left center;
 }
+@keyframes sigil-wave { 0%,100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.6deg) scaleX(.985); } }
 h1 {
-  font-size: 26px; letter-spacing: 4px; white-space: nowrap;
-  background: linear-gradient(180deg, #ffe9b8 0%, var(--gold) 55%, #b47a24 100%);
+  font-size: 27px; letter-spacing: 5px; white-space: nowrap; position: relative;
+  background: linear-gradient(180deg, #fff6d8 0%, var(--gold) 52%, #9c5a1a 82%, #e8b44a 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 2px 8px rgba(0,0,0,.65));
+  filter: drop-shadow(0 2px 8px rgba(0,0,0,.65)) drop-shadow(0 0 16px rgba(232,140,60,.28));
+}
+.brand > div { position: relative; }
+.brand > div::after { /* ash-dusted rule under the wordmark */
+  content: ''; position: absolute; left: 1px; right: 6px; bottom: -5px; height: 2px;
+  background: linear-gradient(90deg, var(--ember), rgba(232,180,74,.75) 55%, transparent);
+  clip-path: polygon(0 0, 100% 0, 97% 100%, 88% 40%, 76% 100%, 60% 30%, 44% 100%, 28% 40%, 12% 100%, 0 60%);
 }
 #mission-line { color: var(--dim); font-style: italic; font-size: 14px; margin-top: 2px; white-space: nowrap; }
 #round-box {
@@ -76,12 +86,15 @@ h1 {
 /* side panel */
 #panel { width: 308px; display: flex; flex-direction: column; gap: 5px; min-height: 0; overflow: hidden; }
 .panel-block {
-  background: linear-gradient(180deg, rgba(255,214,140,.05), transparent 42%), linear-gradient(180deg, var(--panel2), var(--panel));
+  background:
+    repeating-linear-gradient(115deg, transparent 0 26px, rgba(255,214,140,.016) 26px 27px),
+    linear-gradient(180deg, rgba(255,214,140,.05), transparent 42%), linear-gradient(180deg, var(--panel2), var(--panel));
   border: 1px solid var(--line); border-radius: 13px; padding: 6px 11px;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.35);
 }
 .panel-block.grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .panel-block h2 { font-size: 11.5px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--dim); margin-bottom: 4px; }
+.panel-block > h2::before { content: '◆ '; color: var(--ember); font-size: 9px; vertical-align: 1px; }
 
 #turn-order { list-style: none; display: flex; flex-direction: column; gap: 1px; }
 #turn-order li {
@@ -134,6 +147,7 @@ h1 {
 .chip.bond { color: #ffc4d8; border-color: rgba(255,150,190,.65); }
 .chip.surge { color: #ffe2a0; border-color: rgba(255,200,90,.8); box-shadow: 0 0 10px rgba(255,190,80,.35); }
 .chip.relic { color: #c9b8ff; border-color: rgba(170,140,255,.65); }
+.chip.level { color: #ffe27a; border-color: rgba(255,210,90,.8); box-shadow: 0 0 10px rgba(255,210,90,.3); }
 
 /* banner power meter + surge */
 #banner-meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -260,14 +274,21 @@ button.act.big { flex: none; padding: 12px 26px; font-size: 17px; }
 }
 #overlay.hidden { display: none; }
 #overlay-card {
-  text-align: center;
+  text-align: center; position: relative; overflow: hidden;
   background:
     radial-gradient(420px 220px at 50% -8%, rgba(232,180,74,.30), transparent 65%),
     linear-gradient(180deg, #33284c, #1c1628);
   border: 1px solid var(--gold); border-radius: 20px; padding: 30px 48px; max-width: 620px;
   box-shadow: 0 30px 80px rgba(0,0,0,.85), 0 0 60px rgba(232,180,74,.22);
 }
-#overlay-sigil { font-size: 60px; color: var(--gold); text-shadow: 0 0 34px rgba(232,180,74,.8); }
+#overlay-card::before { /* tattered banner draped over the verdict card */
+  content: '⚑'; position: absolute; top: 0; left: 0; right: 0; height: 44px;
+  display: grid; place-items: center; font-size: 24px; color: #ffe9b8;
+  background: linear-gradient(90deg, #6e1f1f, #9c2f2f 50%, #6e1f1f);
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 92% 100%, 82% 66%, 70% 100%, 58% 70%, 46% 100%, 34% 66%, 22% 100%, 12% 68%, 0 100%);
+  text-shadow: 0 2px 8px rgba(0,0,0,.6);
+}
+#overlay-sigil { font-size: 60px; color: var(--gold); text-shadow: 0 0 34px rgba(232,180,74,.8); margin-top: 26px; }
 #overlay-title {
   font-size: 46px; letter-spacing: 7px; margin: 6px 0;
   background: linear-gradient(180deg, #ffe9b8, var(--gold) 60%, #b47a24);

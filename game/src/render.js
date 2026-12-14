@@ -31,6 +31,12 @@ function tileBase(ctx, state, x, y) {
 
 function grassDetail(ctx, x, y) {
   const px = x * TILE, py = y * TILE;
+  // painted ground texture: earth speckles + worn dirt flecks
+  for (let i = 0; i < 14; i++) {
+    const sx = px + 4 + hash(x, y, i + 110) * 64, sy = py + 4 + hash(y, x, i + 130) * 64;
+    ctx.fillStyle = i % 3 ? 'rgba(24,40,20,0.28)' : 'rgba(214,190,130,0.20)';
+    ctx.beginPath(); ctx.ellipse(sx, sy, 2.6 + hash(x, y, i + 150) * 3.4, 1.5, hash(x, y, i) * 3, 0, 7); ctx.fill();
+  }
   ctx.lineWidth = 1.6; ctx.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const gx = px + 6 + hash(x, y, i + 40) * 60, gy = py + 10 + hash(y, x, i + 50) * 54;
@@ -154,12 +160,16 @@ function fortDetail(ctx, x, y, time) {
   ctx.fillStyle = '#6e604e';
   for (let i = 0; i < 4; i++) { ctx.fillRect(px + 8 + i * 15, py + 3, 10, 10); ctx.fillRect(px + 8 + i * 15, py + TILE - 15, 10, 10); }
   ctx.fillStyle = 'rgba(255,200,120,0.28)'; ctx.fillRect(px + 6, py + 8, TILE - 12, 4);
-  // banner + torch
+  // tattered banner + torch — the warband's torn sigil, our signature motif
   ctx.strokeStyle = '#4e3b26'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(px + 36, py + 26); ctx.lineTo(px + 36, py + 6); ctx.stroke();
   ctx.fillStyle = '#8c2b2b';
   const wave = Math.sin(time / 420 + x) * 2;
-  ctx.beginPath(); ctx.moveTo(px + 36, py + 6); ctx.lineTo(px + 52, py + 10 + wave); ctx.lineTo(px + 36, py + 16); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(px + 36, py + 6); ctx.lineTo(px + 53, py + 9 + wave);
+  ctx.lineTo(px + 46, py + 12 + wave); ctx.lineTo(px + 52, py + 15 + wave);
+  ctx.lineTo(px + 36, py + 17); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(243,233,210,0.9)'; ctx.font = 'bold 8px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('☠', px + 42, py + 14 + wave * 0.6);
   const flick = 0.75 + Math.sin(time / 130 + x * 3) * 0.25;
   const glow = ctx.createRadialGradient(px + 36, py + 42, 2, px + 36, py + 42, 26 * flick);
   glow.addColorStop(0, 'rgba(255,222,150,0.8)'); glow.addColorStop(1, 'rgba(255,160,60,0)');
@@ -228,8 +238,9 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   const S = boss ? 1.34 : 1.16; // sprite scale — units must read at a glance
   const bob = Math.sin(time / 480 + u.x * 1.7 + u.y) * 1.7;
   cy += bob;
+  const breathe = 1 + Math.sin(time / 720 + u.x * 2.1) * 0.012; // idle life
   ctx.save();
-  ctx.translate(cx, cy); ctx.scale(S, S); ctx.translate(-cx, -cy);
+  ctx.translate(cx, cy); ctx.scale(S * breathe, S / breathe); ctx.translate(-cx, -cy);
   // boss dread aura (flares when enraged)
   if (boss) {
     const pulse = (u.enraged ? 0.95 : 0.5) + Math.sin(time / (u.enraged ? 190 : 380)) * 0.22;
@@ -237,9 +248,15 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
     aura.addColorStop(0, `rgba(224,60,50,${0.30 * pulse + 0.12})`); aura.addColorStop(1, 'rgba(224,60,50,0)');
     ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, cy + 4, 44, 0, 7); ctx.fill();
   }
-  // shadow + team ring
-  ctx.fillStyle = 'rgba(0,0,0,0.40)';
-  ctx.beginPath(); ctx.ellipse(cx + 2, cy + 25, 22, 7.5, 0, 0, 7); ctx.fill();
+  // soft contact shadow + long dusk shadow stretching from the sunset
+  const sh = ctx.createRadialGradient(cx + 3, cy + 26, 2, cx + 3, cy + 26, 26);
+  sh.addColorStop(0, 'rgba(8,6,16,0.52)'); sh.addColorStop(1, 'rgba(8,6,16,0)');
+  ctx.fillStyle = sh;
+  ctx.beginPath(); ctx.ellipse(cx + 3, cy + 26, 26, 9.5, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(20,14,30,0.20)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 9, cy + 27); ctx.lineTo(cx + 34, cy + 40); ctx.lineTo(cx + 44, cy + 34); ctx.lineTo(cx + 10, cy + 24);
+  ctx.closePath(); ctx.fill();
   ctx.strokeStyle = u.side === 'ally' ? '#8fd0ff' : '#ff9a86'; ctx.lineWidth = 3.2;
   ctx.beginPath(); ctx.ellipse(cx, cy + 24, 23, 8.5, 0, 0, 7); ctx.stroke();
   ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.2;
@@ -260,6 +277,10 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   ctx.fillStyle = tg;
   ctx.beginPath(); ctx.moveTo(cx - 11, cy + 23); ctx.quadraticCurveTo(cx - 12, cy - 4, cx - 6, cy - 11);
   ctx.lineTo(cx + 6, cy - 11); ctx.quadraticCurveTo(cx + 12, cy - 4, cx + 11, cy + 23); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // faction trim: heroes wear banner-gold, the warband ash-grey
+  ctx.strokeStyle = u.side === 'ally' ? 'rgba(255,210,110,0.95)' : 'rgba(190,185,175,0.8)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.moveTo(cx - 10.5, cy + 21); ctx.quadraticCurveTo(cx, cy + 25.5, cx + 10.5, cy + 21); ctx.stroke();
   // chest emblem + trim
   ctx.strokeStyle = 'rgba(255,230,180,0.75)'; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.moveTo(cx - 6, cy - 10); ctx.lineTo(cx, cy - 3); ctx.lineTo(cx + 6, cy - 10); ctx.stroke();
@@ -373,6 +394,11 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx + 21, cy - 32, 16 * pulse, 0, 7); ctx.fill();
       ctx.fillStyle = '#ffe9b8'; ctx.beginPath(); ctx.arc(cx + 21, cy - 32, 5, 0, 7); ctx.fill();
       ctx.fillStyle = '#ff9a3a'; ctx.beginPath(); ctx.arc(cx + 21, cy - 32, 2.6, 0, 7); ctx.fill();
+      for (let i = 0; i < 3; i++) { // magic motes orbiting the orb
+        const a = time / 340 + i * 2.1 + u.x;
+        ctx.fillStyle = `rgba(255,190,110,${0.55 + Math.sin(a * 2) * 0.3})`;
+        ctx.beginPath(); ctx.arc(cx + 21 + Math.cos(a) * 12, cy - 32 + Math.sin(a) * 7, 1.8, 0, 7); ctx.fill();
+      }
       break;
     }
     case 'cleric': {
@@ -528,9 +554,14 @@ export function drawBoard(ctx, state, view) {
     ctx.closePath(); ctx.fill();
   }
 
-  // forest canopy: back row of trees, units weave between them
+  // forest canopy: a dark back layer for depth, then the lit trees
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     if (state.map[y][x] !== 'f') continue;
+    ctx.fillStyle = 'rgba(14,30,22,0.55)';
+    ctx.beginPath();
+    ctx.moveTo(x * TILE + 2, y * TILE + 30); ctx.lineTo(x * TILE + 20, y * TILE - 6);
+    ctx.lineTo(x * TILE + 38, y * TILE + 30); ctx.lineTo(x * TILE + 54, y * TILE - 2);
+    ctx.lineTo(x * TILE + 70, y * TILE + 30); ctx.closePath(); ctx.fill();
     drawTree(ctx, x * TILE + 16, y * TILE + 26, 0.92, time);
     drawTree(ctx, x * TILE + 56, y * TILE + 40, 0.74, time);
     drawTree(ctx, x * TILE + 36, y * TILE + 58, 0.6, time);
@@ -571,6 +602,7 @@ export function drawBoard(ctx, state, view) {
     let cx = u.px ?? u.x * TILE + TILE / 2;
     let cy = u.py ?? u.y * TILE + TILE / 2;
     if (u.lunge) { const k = Math.sin(Math.min(1, u.lunge.t) * Math.PI); cx += u.lunge.dx * k; cy += u.lunge.dy * k; }
+    if (u.recoil) { const k = Math.sin(Math.min(1, u.recoil.t) * Math.PI); cx += u.recoil.dx * k; cy += u.recoil.dy * k; }
     if (u.surge > 0) { // banner-surge halo: gold flames licking upward
       const sp = 1 + Math.sin(time / 240 + u.x) * 0.07;
       const halo = ctx.createRadialGradient(cx, cy + 16, 4, cx, cy + 16, 46 * sp);
@@ -608,6 +640,11 @@ export function drawBoard(ctx, state, view) {
     ctx.beginPath(); ctx.roundRect(cx - w / 2, ny, w, 17, 8.5); ctx.fill(); ctx.stroke();
     ctx.fillStyle = u.side === 'ally' ? '#d6ecff' : '#ffd9d0';
     ctx.fillText(label, cx, ny + 12.5);
+    if (u.level > 1) { // earned level pips beside the name plate
+      ctx.fillStyle = '#ffe27a'; ctx.font = 'bold 11px Georgia'; ctx.textAlign = 'left';
+      ctx.fillText('★'.repeat(u.level - 1), cx + w / 2 + 3, ny + 12.5);
+      ctx.textAlign = 'center';
+    }
     // segmented HP bar
     const bw = boss ? 58 : 50, frac = Math.max(0, u.hp / u.maxHp);
     ctx.fillStyle = 'rgba(10,8,16,0.85)';
@@ -741,6 +778,13 @@ export function drawBoard(ctx, state, view) {
       ctx.moveTo(rx, ry); ctx.lineTo(rx - 5, ry + 17);
     }
     ctx.stroke();
+    // rain splash rings blooming on the wet ground
+    for (let i = 0; i < 26; i++) {
+      const ph = (time / 640 + hash(i, 41, 1)) % 1;
+      const sx = hash(i, 41, 2) * W, sy = hash(i, 41, 3) * H;
+      ctx.strokeStyle = `rgba(190,220,255,${0.5 * (1 - ph)})`; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.ellipse(sx, sy, 3 + ph * 11, (3 + ph * 11) * 0.36, 0, 0, 7); ctx.stroke();
+    }
     ctx.fillStyle = 'rgba(70,100,150,0.10)'; ctx.fillRect(0, 0, W, H);
   } else if (state.weather === 'emberstorm') {
     for (let i = 0; i < 46; i++) {
@@ -794,6 +838,30 @@ export function drawBoard(ctx, state, view) {
     ctx.fillStyle = `rgba(226,222,214,${0.16 + hash(i, 9, 5) * 0.3})`;
     ctx.beginPath(); ctx.arc(ax, ay, 1.1 + hash(i, 9, 6) * 1.7, 0, 7); ctx.fill();
   }
+  // per-mission colour grade: amber dusk / blue-grey rain / ember red
+  const grade = { ashfall: 'rgba(255,150,70,0.07)', rain: 'rgba(90,130,190,0.10)',
+                  emberstorm: 'rgba(230,80,40,0.10)' }[state.weather];
+  if (grade) { ctx.fillStyle = grade; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
+  // counter-hit flash, then cinematic letterbox with its title card
+  if (view.flashT > 0) {
+    ctx.fillStyle = `rgba(255,240,205,${Math.min(0.34, view.flashT * 0.6)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  const lb = Math.max(0, Math.min(1, view.letterbox || 0));
+  if (lb > 0.01) {
+    const barH = 54 * lb;
+    ctx.fillStyle = 'rgba(8,6,14,0.96)';
+    ctx.fillRect(0, 0, W, barH); ctx.fillRect(0, H - barH, W, barH);
+    ctx.fillStyle = 'rgba(232,180,74,0.85)';
+    ctx.fillRect(0, barH - 2, W, 2); ctx.fillRect(0, H - barH, W, 2);
+    if (view.cineText && lb > 0.5) {
+      ctx.globalAlpha = (lb - 0.5) * 2;
+      ctx.font = 'bold 25px Georgia'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffe9b8';
+      ctx.fillText(view.cineText, W / 2, H - barH / 2 + 9);
+      ctx.globalAlpha = 1;
+    }
+  }
 }
 export { key };

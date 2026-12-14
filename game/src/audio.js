@@ -38,6 +38,10 @@ export const sfx = {
   relic: () => { [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.34, 'sine', 0.09, 0, i * 0.1)); },
   fanfare: () => { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.42, 'triangle', 0.13, 0, i * 0.11));
                    tone(1318, 0.7, 'sine', 0.1, 0, 0.58); },
+  counter: () => { tone(1568, 0.28, 'square', 0.1, -900); tone(98, 0.4, 'sawtooth', 0.18, -40, 0.02); },
+  streak: () => { [587, 880, 1175].forEach((f, i) => tone(f, 0.32, 'triangle', 0.13, 0, i * 0.08)); },
+  levelup: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.36, 'sine', 0.1, 0, i * 0.09)),
+  omen: () => { tone(196, 0.7, 'triangle', 0.11, 30); tone(294, 0.7, 'sine', 0.08, -20, 0.12); },
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 0, i * 0.16)),
   lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, 0, i * 0.2)),
 };

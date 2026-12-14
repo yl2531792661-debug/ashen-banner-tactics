@@ -1,5 +1,5 @@
 // Ashen Banner — game state, input, turn flow, enemy phase, screenshot staging.
-import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS, WEAPONS, WEAPON_ICON, RELICS } from './config.js';
+import { COLS, ROWS, TILE, CLASSES, MISSIONS, TERRAIN, PERSONALITIES, GENERIC_BARKS, WEAPONS, WEAPON_ICON, RELICS, OMENS } from './config.js';
 import { reachableTiles, tilesInRange, forecast, planEnemyMove, turnOrder, unitAt, terrainAt, dist, key, threatTiles, enemyIntents, bondPartner } from './rules.js';
 import { drawBoard, drawUnitBody } from './render.js';
 import { sfx, setSound } from './audio.js';
@@ -14,6 +14,7 @@ function rng() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 
 let state, view, missionIdx = 0, soundOn = true, busy = false, hardMode = false;
 let stats = { kills: 0, damage: 0, rounds: 1 };
 let threatOn = false, intentOn = true, undoMove = null, slowmo = 0, tutorialDone = false;
+let hitstop = 0; // fighting-game freeze frame on counter hits and kills
 let progress = { stars: [0, 0, 0], relic: null };
 try {
   const saved = JSON.parse(localStorage.getItem('ashen-banner-progress') || 'null');
@@ -29,7 +30,8 @@ function makeUnit(cls, name, x, y, side) {
   const c = CLASSES[cls];
   return { cls, name, x, y, side, hp: c.hp, maxHp: c.hp, atk: c.atk, move: c.move,
            acted: false, stunned: false, flash: 0, px: null, py: null, movedTiles: 0,
-           burn: 0, slowed: false, shield: 0, enraged: false, atkBonus: 0, lunge: null, surge: 0 };
+           burn: 0, slowed: false, shield: 0, enraged: false, atkBonus: 0, lunge: null, surge: 0,
+           level: 1, xp: 0, recoil: null };
 }
 
 function newGame(idx) {
@@ -38,6 +40,7 @@ function newGame(idx) {
   undoMove = null; slowmo = 0;
   state = {
     map: m.map, round: 1, over: false, weather: m.weather, bannerPower: 30,
+    omen: null, roundKills: 0, firstBlood: false,
     units: [
       ...m.allies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'ally')),
       ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
@@ -56,7 +59,8 @@ function newGame(idx) {
   stats = { kills: 0, damage: 0, rounds: 1 };
   view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
            path: null, targets: null, particles: [], floats: [], rings: [], slashes: [],
-           projectiles: [], barks: [], threat: null, intents: null, shake: 0, active: null, mode: 'move' };
+           projectiles: [], barks: [], threat: null, intents: null, shake: 0, active: null, mode: 'move',
+           letterbox: 0, letterboxT: 0, cineText: '', flashT: 0 };
   $('mission-line').textContent = m.name + [' — rout the Ashen Warband', ' — hold the chapel', ' — the last stand'][idx]
     + ' · ' + m.weatherLabel;
   $('objective').textContent = m.objective + (hardMode ? ' · Hard' : '');
@@ -74,8 +78,21 @@ function newGame(idx) {
 function order() { return turnOrder(state.units); }
 function activeUnit() { return view.active; }
 
+// Cinematic letterbox for the big moments: surge, enrage, boss fall, victory.
+function cine(text, secs = 1.6) {
+  view.cineText = text; view.letterboxT = SHOT ? 999 : secs;
+}
 function startRound(first = false) {
+  state.roundKills = 0;
+  // Ash Omen: from round 2 the battlefield rolls a new term each round
+  const omen = first ? null : OMENS[(state.round - 2) % OMENS.length];
+  state.omen = omen ? omen.id : null;
   for (const u of state.units) { u.acted = false; u.movedTiles = 0; if (!first && u.surge > 0) u.surge--; }
+  if (omen && omen.id === 'still') for (const u of state.units) {
+    if (u.side === 'ally' && u.hp > 0 && u.hp < u.maxHp) {
+      u.hp = Math.min(u.maxHp, u.hp + 2); addFloat(u, '🕯 +2', '#ffe9a8', 16);
+    }
+  }
   // fort healing at round start
   if (!first) for (const u of state.units) {
     const t = terrainAt(state, u.x, u.y);
@@ -85,7 +102,9 @@ function startRound(first = false) {
     }
   }
   stats.rounds = state.round;
-  banner(state.round === 1 ? '⚔  Battle begins' : `— Round ${state.round} —`);
+  banner(state.round === 1 ? '⚔  Battle begins'
+    : omen ? `${omen.icon}  ${omen.name} — Round ${state.round}` : `— Round ${state.round} —`);
+  if (omen) { sfx.omen(); log(`${omen.icon} <b>Ash Omen — ${omen.name}:</b> ${omen.text}`, 'sys'); }
   advance();
 }
 
@@ -100,6 +119,7 @@ function updateThreat() { view.threat = threatOn && !state.over ? threatTiles(st
 function updateIntents() { view.intents = intentOn && !state.over ? enemyIntents(state) : null; }
 function chargeBanner(amount) {
   if (state.over) return;
+  if (state.omen === 'lantern') amount *= 2; // Lantern Hour
   const was = state.bannerPower;
   state.bannerPower = Math.max(0, Math.min(100, state.bannerPower + amount));
   if (was < 100 && state.bannerPower >= 100) {
@@ -191,6 +211,7 @@ function refreshPanel() {
       terr.rangeBonus ? '+1 range' : '', terr.heal ? `heals ${terr.heal}/round` : ''].filter(Boolean).join(' · ');
     $('unit-sub').textContent = `${u.side === 'ally' ? 'Your banner' : 'Ashen Warband'} — ${terr.name}${terrBonus ? ' (' + terrBonus + ')' : ''}`;
     const chips = [];
+    if (u.side === 'ally' && u.level > 1) chips.push(`<span class="chip level">★ Level ${u.level} (+${u.level - 1} ATK)</span>`);
     if (u.burn) chips.push(`<span class="chip burn">🔥 Burning ${u.burn}</span>`);
     if (u.slowed) chips.push('<span class="chip slow">❄ Slowed −2 move</span>');
     if (u.shield) chips.push(`<span class="chip shield">🛡 Shield ${u.shield}</span>`);
@@ -227,6 +248,10 @@ function refreshPanel() {
   $('banner-meter').classList.toggle('full', state.bannerPower >= 100);
   $('banner-label').textContent = `⚑ Banner ${Math.floor(state.bannerPower)}`;
   $('btn-surge').disabled = !(mine && state.bannerPower >= 100);
+  const omen = OMENS.find(o => o.id === state.omen);
+  $('hint').textContent = omen
+    ? `${omen.icon} Ash Omen — ${omen.name}: ${omen.text}`
+    : '👁 arrows = enemy intent · flank/advantage crits = COUNTER HIT · kills earn levels.';
 }
 
 // Painted portrait of the inspected unit, drawn with the same sprite art.
@@ -298,6 +323,7 @@ function maybeEnrage(u) {
   if (u.cls === 'warlord' && !u.enraged && u.hp > 0 && u.hp <= u.maxHp / 2) {
     u.enraged = true;
     banner('♛  Varg is ENRAGED!');
+    if (!SHOT) cine('♛  VARG ENRAGED', 1.8);
     bark(u, 'enrage');
     addFloat(u, 'ENRAGED +3', '#ff5a4a', 22);
     ring(u, '#ff5a4a', 72); burst(u, '#e04a4a', 26);
@@ -363,7 +389,16 @@ function dealDamage(attacker, defender, opts = {}) {
     log(`<b class="${defender.side}">${defender.name}</b>'s shield absorbs ${absorbed}.`);
   }
   defender.hp = Math.max(0, defender.hp - dmg);
-  if (crit) view.shake = Math.max(view.shake, 5);
+  // hit reaction: the defender recoils away from the blow (fighting-game juice)
+  defender.recoil = { dx: Math.sign(defender.x - attacker.x) * (crit ? 13 : 8),
+                      dy: Math.sign(defender.y - attacker.y) * (crit ? 8 : 5), t: 0 };
+  const counter = crit && (f.flank || f.advantage); // critting a set-up = COUNTER HIT
+  if (counter) {
+    hitstop = SHOT ? 0 : 0.09; view.flashT = 0.55;
+    view.shake = Math.max(view.shake, 8);
+    addFloat(defender, 'COUNTER HIT!', '#ffe27a', 27); sfx.counter();
+    log(`⚡ <b>Counter hit!</b> <b class="${attacker.side}">${attacker.name}</b> punishes the opening.`);
+  } else if (crit) { hitstop = SHOT ? 0 : 0.05; view.shake = Math.max(view.shake, 5); }
   if (attacker.side === 'ally') { stats.damage += dmg; chargeBanner(dmg * 1.1 + (crit ? 4 : 0)); }
   if (defender.side === 'ally') chargeBanner(dmg * 0.9); // pain feeds the banner too
   addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 28 : 22);
@@ -377,11 +412,28 @@ function dealDamage(attacker, defender, opts = {}) {
     burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
     addFloat(defender, 'FALLEN', '#ff8a7a', 20);
     log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
-    if (attacker.side === 'ally') { stats.kills++; chargeBanner(16); }
+    if (attacker.side === 'ally') {
+      stats.kills++; chargeBanner(16);
+      // MOBA-style kill announcements, escalating within the round
+      state.roundKills++;
+      const call = !state.firstBlood ? '⚔  FIRST BLOOD!'
+        : ['', '', '⚔⚔  DOUBLE KILL!', '⚔⚔⚔  TRIPLE KILL!', '🔥  RAMPAGE!'][Math.min(4, state.roundKills)];
+      state.firstBlood = true;
+      if (call) { banner(call); sfx.streak(); log(`${call} <b class="ally">${attacker.name}</b> fells <b class="enemy">${defender.name}</b>.`, 'sys'); }
+      // RPG growth: two kills earn a level (+1 ATK, mend 4)
+      attacker.xp++;
+      if (attacker.xp >= 2 && attacker.level < 4) {
+        attacker.xp = 0; attacker.level++;
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + 4);
+        addFloat(attacker, `★ LEVEL ${attacker.level}!`, '#ffe27a', 24);
+        ring(attacker, '#ffe27a', 60); rise(attacker, '#ffe27a', 20); sfx.levelup();
+        log(`★ <b class="ally">${attacker.name}</b> reaches <b>level ${attacker.level}</b> (+1 ATK).`, 'sys');
+      }
+    }
     bark(attacker, 'kill');
     if (defender.cls === 'warlord') { // kill-cam: slow-mo + fanfare for the boss
       view.shake = Math.max(view.shake, 9);
-      if (!SHOT) { slowmo = 1.15; sfx.fanfare(); banner('♛  Varg has fallen!'); }
+      if (!SHOT) { slowmo = 1.15; sfx.fanfare(); banner('♛  Varg has fallen!'); cine('♛  THE BANNER FALLS', 2.2); }
     }
   } else {
     maybeEnrage(defender);
@@ -660,6 +712,7 @@ function unleashSurge() {
   if (!u || u.side !== 'ally' || busy || state.over || state.bannerPower < 100) return;
   state.bannerPower = 0;
   banner('⚑  BANNER SURGE!');
+  cine('⚑  BANNER SURGE', 1.7); view.flashT = 0.4;
   sfx.surge(); view.shake = Math.max(view.shake, 6);
   for (const a of state.units) if (a.side === 'ally' && a.hp > 0) {
     a.hp = Math.min(a.maxHp, a.hp + 5); a.shield += 5; a.surge = 2;
@@ -754,6 +807,9 @@ function stageShot(kind) {
     log('<b class="enemy">Mog</b> is 🔥 burning.');
     // intent arrows carry the cover now; threat hatch would only add noise
     state.bannerPower = 100; // Surge ready — the meter glows on the cover
+    state.omen = 'ember'; u.level = 2; // signature systems on the cover
+    log('🔥 <b>Ash Omen — Ember Wind:</b> heroes deal +1 damage this round.', 'sys');
+    log('★ <b class="ally">Ser Bram</b> reaches <b>level 2</b> (+1 ATK).', 'sys');
     log('⚑ <b>Banner Power full!</b> Press <b>B</b> to unleash the Surge.', 'sys');
     log('💛 <b class="ally">Ser Bram</b> and <b class="ally">Wren</b> fight bonded, shoulder to shoulder.');
     bark(u, 'crit');
@@ -772,6 +828,8 @@ function stageShot(kind) {
     view.projectiles.push({ x0: 3 * TILE + 36, y0: 5 * TILE + 30, x1: 7 * TILE + 36, y1: 4 * TILE + 30,
       t: 0.62, dur: 99, kind: 'orb', color: '#ff9a3a' });
     banner('✦  Fireball!');
+    cine('✦  COUNTER HIT', 999); view.letterbox = 0.85; view.flashT = 0.18;
+    addFloat(byName('Harg'), 'COUNTER HIT!', '#ffe27a', 25);
     bark(u, 'crit');
     view.inspect = u;
   } else if (kind === 'ability') {
@@ -812,7 +870,13 @@ function frame(now) {
   view.time = now;
   const rawDt = Math.min(0.05, (now - last) / 1000); last = now;
   if (slowmo > 0) slowmo -= rawDt; // boss kill-cam
-  const dt = rawDt * (SHOT ? 0.1 : slowmo > 0 ? 0.28 : 1);
+  if (hitstop > 0) hitstop -= rawDt; // counter-hit freeze frame
+  const dt = rawDt * (SHOT ? 0.1 : hitstop > 0 ? 0.04 : slowmo > 0 ? 0.28 : 1);
+  // letterbox eases in for cine moments, out again after
+  if (view.letterboxT > 0) view.letterboxT -= rawDt;
+  const lbTarget = view.letterboxT > 0 ? 1 : 0;
+  view.letterbox += (lbTarget - view.letterbox) * Math.min(1, rawDt * 5);
+  view.flashT = Math.max(0, (view.flashT || 0) - rawDt * 2.4);
   for (const p of view.particles) { p.x += p.vx * dt; p.y += p.vy * dt; if (!p.streak) p.vy += 260 * dt; p.life -= dt; }
   view.particles = view.particles.filter(p => p.life > 0);
   for (const r of view.rings) { r.life -= dt * 1.9; r.r += (r.maxR - r.r) * dt * 7; }
@@ -826,6 +890,7 @@ function frame(now) {
   for (const u of state.units) {
     if (u.flash > 0) u.flash--;
     if (u.lunge) { u.lunge.t += dt * 5.2; if (u.lunge.t >= 1) u.lunge = null; }
+    if (u.recoil) { u.recoil.t += dt * 4.2; if (u.recoil.t >= 1) u.recoil = null; }
   }
   view.shake = Math.max(0, (view.shake || 0) - dt * 26);
   for (const p of view.projectiles || []) {
