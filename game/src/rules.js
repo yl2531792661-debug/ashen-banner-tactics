@@ -27,7 +27,8 @@ export function reachableTiles(state, unit) {
       const occ = unitAt(state, x, y);
       if (occ && occ.side !== unit.side) continue; // cannot pass enemies
       const cost = cur.cost + t.cost;
-      if (cost > unit.move) continue;
+      const moveBudget = Math.max(1, unit.move - (unit.slowed ? 2 : 0));
+      if (cost > moveBudget) continue;
       const k = key(x, y), prev = best.get(k);
       if (!prev || cost < prev.cost) {
         const node = { x, y, cost, path: [...cur.path, k] };
@@ -64,11 +65,21 @@ export function forecast(state, attacker, defender, opts = {}) {
   const terr = terrainAt(state, defender.x, defender.y);
   let def = dc.def + terr.def;
   if (attacker.cls === 'hexer') def = Math.ceil(def / 2);
-  let dmg = Math.max(1, ac.atk - def + (opts.bonus || 0));
+  // flanking: another attacker-side unit adjacent to the defender
+  const flank = state.units.some(u => u.hp > 0 && u.side === attacker.side && u !== attacker &&
+    Math.abs(u.x - defender.x) + Math.abs(u.y - defender.y) === 1);
+  // dread banner aura + warlord enrage + difficulty bonus
+  let atkMod = (attacker.atkBonus || 0) + (flank ? 3 : 0);
+  if (attacker.cls === 'warlord' && attacker.enraged) atkMod += 3;
+  const aura = attacker.side === 'enemy' && attacker.cls !== 'warlord' &&
+    state.units.some(u => u.hp > 0 && u.cls === 'warlord' && dist(u, attacker) <= 2);
+  if (aura) atkMod += 2;
+  let dmg = Math.max(1, ac.atk + atkMod - def + (opts.bonus || 0));
   if (opts.scale) dmg = Math.max(1, Math.round(dmg * opts.scale));
-  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid));
-  const crit = 8;
-  return { dmg, hit, crit, lethal: dmg >= defender.hp };
+  const hit = Math.max(35, Math.min(100, ac.hit - terr.avoid + (flank ? 10 : 0)));
+  const crit = flank ? 16 : 8;
+  const shield = defender.shield || 0;
+  return { dmg, hit, crit, flank, aura, shield, lethal: dmg - shield >= defender.hp };
 }
 
 // Enemy AI: pick a destination + optional target for one enemy unit.

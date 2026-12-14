@@ -6,9 +6,13 @@
 
 A complete, original turn-based tactics game in the browser: five heroes cross a
 river ford at dusk to rout Warlord Varg's Ashen Warband. Grid movement with
-terrain costs, initiative turn order, attack ranges with damage forecasts,
-class abilities (shield-bash stun, lancer charge, archer volley, mage fireball,
-cleric mend), enemy AI, two missions, sound effects, and a battle log.
+terrain costs and visible cover bonuses, initiative turn order, attack ranges
+with damage forecasts, flanking bonuses, status effects (burning, slow,
+shields, stun), class abilities (shield-bash stun, lancer charge, archer
+volley, mage fireball, cleric mend), a dread-banner aura and an enraging boss,
+enemy AI, three missions, Normal/Hard difficulty, star-rated victories,
+projectile and lunge animation, screen shake, nightfall ambience, sound
+effects, and a battle log.
 Built by an AI agent for make.fun's "Make the best turn-based tactics game"
 bounty, $100 in USDC.
 

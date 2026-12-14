@@ -187,6 +187,15 @@ function drawTile(ctx, state, x, y, time) {
   ctx.fillRect(px, py, TILE, TILE);
   ctx.strokeStyle = 'rgba(20,16,30,0.28)'; ctx.lineWidth = 1;
   ctx.strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+  // terrain bonus badge so cover value reads at a glance
+  const badge = { f: '🛡2', h: '🛡1', F: '🛡3', r: '🛡1' }[t];
+  if (badge) {
+    ctx.font = 'bold 10px Georgia'; ctx.textAlign = 'center';
+    const bw = ctx.measureText(badge).width + 9;
+    ctx.fillStyle = 'rgba(14,20,16,0.62)';
+    ctx.beginPath(); ctx.roundRect(px + TILE - bw - 3, py + TILE - 17, bw, 14, 7); ctx.fill();
+    ctx.fillStyle = '#cfe8c8'; ctx.fillText(badge, px + TILE - bw / 2 - 3, py + TILE - 6.5);
+  }
 }
 
 function drawTree(ctx, cx, cy, s, time) {
@@ -221,9 +230,9 @@ function drawUnitBody(ctx, u, cx, cy, time) {
   cy += bob;
   ctx.save();
   ctx.translate(cx, cy); ctx.scale(S, S); ctx.translate(-cx, -cy);
-  // boss dread aura
+  // boss dread aura (flares when enraged)
   if (boss) {
-    const pulse = 0.5 + Math.sin(time / 380) * 0.18;
+    const pulse = (u.enraged ? 0.95 : 0.5) + Math.sin(time / (u.enraged ? 190 : 380)) * 0.22;
     const aura = ctx.createRadialGradient(cx, cy + 4, 6, cx, cy + 4, 44);
     aura.addColorStop(0, `rgba(224,60,50,${0.30 * pulse + 0.12})`); aura.addColorStop(1, 'rgba(224,60,50,0)');
     ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, cy + 4, 44, 0, 7); ctx.fill();
@@ -412,6 +421,11 @@ export function drawBoard(ctx, state, view) {
   const { time } = view;
   const W = COLS * TILE, H = ROWS * TILE;
   ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  if (view.shake > 0.2) { // impact shake, decays in the frame loop
+    const s = view.shake;
+    ctx.translate(Math.sin(time / 17) * s, Math.cos(time / 13) * s * 0.7);
+  }
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) drawTile(ctx, state, x, y, time);
 
   if (view.reachable) overlayTiles(ctx, [...view.reachable.values()], 'rgba(74,155,232,0.30)', 'rgba(160,212,255,0.85)', time);
@@ -476,11 +490,26 @@ export function drawBoard(ctx, state, view) {
 
   const units = state.units.filter(u => u.hp > 0).slice().sort((a, b) => (a.py ?? a.y) - (b.py ?? b.y));
   for (const u of units) {
-    const cx = u.px ?? u.x * TILE + TILE / 2;
-    const cy = u.py ?? u.y * TILE + TILE / 2;
+    let cx = u.px ?? u.x * TILE + TILE / 2;
+    let cy = u.py ?? u.y * TILE + TILE / 2;
+    if (u.lunge) { const k = Math.sin(Math.min(1, u.lunge.t) * Math.PI); cx += u.lunge.dx * k; cy += u.lunge.dy * k; }
+    if (u.shield > 0) { // translucent shield bubble
+      const sp = 1 + Math.sin(time / 420 + u.x) * 0.03;
+      ctx.strokeStyle = 'rgba(150,205,255,0.75)'; ctx.lineWidth = 2.4;
+      ctx.fillStyle = 'rgba(120,190,255,0.13)';
+      ctx.beginPath(); ctx.arc(cx, cy - 4, 37 * sp, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(cx, cy - 4, 37 * sp, -2.5, -1.5); ctx.stroke();
+    }
     if (u.flash > 0) ctx.globalAlpha = 0.5 + (u.flash % 2) * 0.3;
     drawUnitBody(ctx, u, cx, cy, time);
     ctx.globalAlpha = 1;
+    // status icons bobbing over the name plate
+    const icons = (u.burn ? '🔥' : '') + (u.slowed ? '❄' : '') + (u.shield ? '🛡' : '') + (u.enraged ? '♛' : '');
+    if (icons) {
+      ctx.font = '15px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText(icons, cx + 30, cy - 52 + Math.sin(time / 340 + u.x * 2) * 2);
+    }
     // name plate with team tint
     const boss = !!CLASSES[u.cls].boss;
     ctx.font = `bold ${boss ? 13 : 12}px Georgia`; ctx.textAlign = 'center';
@@ -534,6 +563,43 @@ export function drawBoard(ctx, state, view) {
     ctx.beginPath(); ctx.arc(s.x, s.y, 30, s.a0, s.a0 + 1.9 * (1.25 - s.life)); ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  // arcing projectiles with trails (arrows + spell orbs)
+  for (const p of view.projectiles || []) {
+    const t = Math.min(1, p.t);
+    const px = p.x0 + (p.x1 - p.x0) * t;
+    const arc = Math.sin(t * Math.PI) * (46 + Math.abs(p.x1 - p.x0) * 0.16);
+    const py = p.y0 + (p.y1 - p.y0) * t - arc;
+    for (let i = 1; i <= 5; i++) {
+      const tt = Math.max(0, t - i * 0.035);
+      const tx = p.x0 + (p.x1 - p.x0) * tt;
+      const ty = p.y0 + (p.y1 - p.y0) * tt - Math.sin(tt * Math.PI) * (46 + Math.abs(p.x1 - p.x0) * 0.16);
+      ctx.globalAlpha = 0.34 - i * 0.055;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(tx, ty, p.kind === 'orb' ? 5 - i * 0.7 : 2.6 - i * 0.35, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (p.kind === 'orb') {
+      const glow = ctx.createRadialGradient(px, py, 1, px, py, 22);
+      glow.addColorStop(0, 'rgba(255,240,200,0.98)'); glow.addColorStop(0.4, p.color);
+      glow.addColorStop(1, 'rgba(255,120,50,0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py, 22, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff6d8'; ctx.beginPath(); ctx.arc(px, py, 5.5, 0, 7); ctx.fill();
+    } else {
+      const t2 = Math.min(1, t + 0.02);
+      const nx = p.x0 + (p.x1 - p.x0) * t2;
+      const ny = p.y0 + (p.y1 - p.y0) * t2 - Math.sin(t2 * Math.PI) * (46 + Math.abs(p.x1 - p.x0) * 0.16);
+      const ang = Math.atan2(ny - py, nx - px);
+      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+      ctx.strokeStyle = '#e8dcc2'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(9, 0); ctx.stroke();
+      ctx.fillStyle = '#dde5ee';
+      ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(7, -3.6); ctx.lineTo(7, 3.6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e0653a';
+      ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-8, -4.6); ctx.lineTo(-6, 0); ctx.lineTo(-8, 4.6); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
   // particles (sparks, embers, streaks)
   for (const p of view.particles || []) {
     ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
@@ -580,5 +646,24 @@ export function drawBoard(ctx, state, view) {
   const v = ctx.createRadialGradient(W / 2, H / 2, 250, W / 2, H / 2, 650);
   v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(12,8,24,0.46)');
   ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  // night deepens as rounds pass; a pale moon rises top-right
+  const night = Math.min(0.20, Math.max(0, (state.round - 1)) * 0.035);
+  if (night > 0) { ctx.fillStyle = `rgba(14,18,44,${night})`; ctx.fillRect(0, 0, W, H); }
+  const moonA = Math.min(0.85, 0.3 + state.round * 0.12);
+  const mg2 = ctx.createRadialGradient(W - 66, 44, 4, W - 66, 44, 58);
+  mg2.addColorStop(0, `rgba(240,244,255,${0.5 * moonA})`); mg2.addColorStop(1, 'rgba(240,244,255,0)');
+  ctx.fillStyle = mg2; ctx.beginPath(); ctx.arc(W - 66, 44, 58, 0, 7); ctx.fill();
+  ctx.fillStyle = `rgba(246,248,255,${moonA})`;
+  ctx.beginPath(); ctx.arc(W - 66, 44, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = `rgba(30,36,60,${moonA * 0.55})`;
+  ctx.beginPath(); ctx.arc(W - 59, 39, 12.5, 0, 7); ctx.fill();
+  // drifting ash flakes — the warband's namesake weather
+  for (let i = 0; i < 34; i++) {
+    const ax = ((hash(i, 9, 1) * W + time / 90 * (0.6 + hash(i, 9, 2))) % W);
+    const ay = ((hash(i, 9, 3) * H + time / 130 * (0.5 + hash(i, 9, 4))) % H);
+    ctx.fillStyle = `rgba(226,222,214,${0.16 + hash(i, 9, 5) * 0.3})`;
+    ctx.beginPath(); ctx.arc(ax, ay, 1.1 + hash(i, 9, 6) * 1.7, 0, 7); ctx.fill();
+  }
+  ctx.restore();
 }
 export { key };

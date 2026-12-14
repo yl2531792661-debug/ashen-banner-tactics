@@ -13,15 +13,15 @@ export const TERRAIN = {
 
 export const CLASSES = {
   knight:  { label: 'Banner Knight', hp: 30, atk: 11, def: 6, move: 4, range: [1, 1], speed: 6, hit: 88,
-             color: '#4a9be8', dark: '#24507e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn.' },
+             color: '#4a9be8', dark: '#24507e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn. Bram gains a 5-point shield.' },
   lancer:  { label: 'Dawn Lancer', hp: 24, atk: 10, def: 4, move: 6, range: [1, 1], speed: 9, hit: 90,
              color: '#3ec6b8', dark: '#1d6e64', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage.' },
   archer:  { label: 'Yew Archer', hp: 20, atk: 9, def: 3, move: 4, range: [2, 3], speed: 8, hit: 92,
-             color: '#7ac74f', dark: '#3f6e26', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage.' },
+             color: '#7ac74f', dark: '#3f6e26', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage and slow survivors (−2 move).' },
   mage:    { label: 'Ember Mage', hp: 18, atk: 12, def: 2, move: 4, range: [1, 2], speed: 7, hit: 86,
-             color: '#b678e8', dark: '#653a8c', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage.' },
+             color: '#b678e8', dark: '#653a8c', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage and set survivors burning (3/round, 2 rounds).' },
   cleric:  { label: 'Lantern Cleric', hp: 21, atk: 7, def: 3, move: 4, range: [1, 2], speed: 7, hit: 90,
-             color: '#e8d44a', dark: '#8c7a1d', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles.' },
+             color: '#e8d44a', dark: '#8c7a1d', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles and wrap them in a 6-point shield.' },
   brute:   { label: 'Ash Brute', hp: 34, atk: 12, def: 5, move: 3, range: [1, 1], speed: 4, hit: 80,
              color: '#e04a4a', dark: '#7e2424', ability: 'Cleave', abilityText: 'Heavy axe swings that shake the line.' },
   skirm:   { label: 'Cinder Skirmisher', hp: 20, atk: 9, def: 3, move: 6, range: [1, 1], speed: 10, hit: 90,
@@ -31,7 +31,7 @@ export const CLASSES = {
   slinger: { label: 'Rubble Slinger', hp: 19, atk: 8, def: 3, move: 4, range: [2, 3], speed: 8, hit: 88,
              color: '#d8a04a', dark: '#7a581d', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
   warlord: { label: 'Dread Warlord', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
-             color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'His warband fights harder near him.', boss: true },
+             color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
 };
 
 export const MISSIONS = [
@@ -80,6 +80,30 @@ export const MISSIONS = [
       ['skirm', 'Nix', 9, 1], ['skirm', 'Fenn', 10, 6], ['brute', 'Ugg', 8, 4],
       ['hexer', 'Morra', 11, 3], ['slinger', 'Titch', 11, 7], ['brute', 'Brog', 9, 7],
       ['warlord', 'Warlord Varg', 11, 5],
+    ],
+  },
+  {
+    name: 'Mission III · Ashes of the Banner',
+    objective: 'Objective: break the last stand at the ash fort',
+    map: [
+      '..f..ww..f..',
+      '.h...ww...h.',
+      '....fbb.f...',
+      '..r..bb..FF.',
+      '.f...ww..FF.',
+      '....hww.r...',
+      '..f..bb..f..',
+      '.h...ww...r.',
+      '.....ww..f..',
+    ],
+    allies: [
+      ['knight', 'Ser Bram', 3, 4], ['lancer', 'Wren', 2, 6], ['archer', 'Tamsin', 2, 2],
+      ['mage', 'Odo', 1, 4], ['cleric', 'Sister Pell', 1, 6],
+    ],
+    enemies: [
+      ['skirm', 'Ash', 8, 2], ['skirm', 'Cinder', 8, 6], ['brute', 'Ghor', 9, 4],
+      ['hexer', 'Sable', 11, 2], ['slinger', 'Rook', 11, 7], ['brute', 'Vex', 9, 5],
+      ['hexer', 'Morra', 10, 6], ['warlord', 'Warlord Varg', 10, 4],
     ],
   },
 ];

@@ -11,13 +11,14 @@ const SHOT = params.get('shot');
 let seed = Number(params.get('seed') || 7);
 function rng() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
 
-let state, view, missionIdx = 0, soundOn = true, busy = false;
+let state, view, missionIdx = 0, soundOn = true, busy = false, hardMode = false;
 let stats = { kills: 0, damage: 0, rounds: 1 };
 
 function makeUnit(cls, name, x, y, side) {
   const c = CLASSES[cls];
   return { cls, name, x, y, side, hp: c.hp, maxHp: c.hp, atk: c.atk, move: c.move,
-           acted: false, stunned: false, flash: 0, px: null, py: null, movedTiles: 0 };
+           acted: false, stunned: false, flash: 0, px: null, py: null, movedTiles: 0,
+           burn: 0, slowed: false, shield: 0, enraged: false, atkBonus: 0, lunge: null };
 }
 
 function newGame(idx) {
@@ -30,13 +31,16 @@ function newGame(idx) {
       ...m.enemies.map(([cls, name, x, y]) => makeUnit(cls, name, x, y, 'enemy')),
     ],
   };
+  if (hardMode) for (const u of state.units) if (u.side === 'enemy') {
+    u.maxHp = u.hp = Math.round(u.maxHp * 1.25); u.atkBonus = 1;
+  }
   stats = { kills: 0, damage: 0, rounds: 1 };
   view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
            path: null, targets: null, particles: [], floats: [], rings: [], slashes: [],
-           active: null, mode: 'move' };
-  $('mission-line').textContent = m.name + (idx === 0 ? ' — rout the Ashen Warband' : ' — hold the chapel');
-  $('objective').textContent = m.objective;
-  $('btn-mission').textContent = idx === 0 ? 'Mission II ▸' : '◂ Mission I';
+           projectiles: [], shake: 0, active: null, mode: 'move' };
+  $('mission-line').textContent = m.name + [' — rout the Ashen Warband', ' — hold the chapel', ' — the last stand'][idx];
+  $('objective').textContent = m.objective + (hardMode ? ' · Hard' : '');
+  $('btn-mission').textContent = ['Mission II ▸', 'Mission III ▸', '◂ Mission I'][idx];
   $('overlay').classList.add('hidden');
   $('log').innerHTML = '';
   log(`<b>${m.name}</b> — the warband holds the far bank.`, 'sys');
@@ -72,6 +76,22 @@ function advance() {
   const next = order().find(u => !u.acted);
   if (!next) { state.round++; startRound(); return; }
   view.active = next;
+  if (next.burn > 0 && next.hp > 0) { // burning ticks at the start of the victim's turn
+    next.burn--;
+    const absorbed = Math.min(next.shield, 3); next.shield -= absorbed;
+    next.hp = Math.max(0, next.hp - (3 - absorbed));
+    addFloat(next, '🔥 -' + (3 - absorbed), '#ff8a3a', 19);
+    burst(next, '#ff8a3a', 10); sfx.burn();
+    log(`<b class="${next.side}">${next.name}</b> burns for <span class="dmg">${3 - absorbed}</span>.`);
+    if (next.hp <= 0) {
+      addFloat(next, 'FALLEN', '#ff8a7a', 20); sfx.death();
+      log(`<b class="${next.side}">${next.name}</b> burns away.`);
+      next.acted = true; refreshPanel();
+      if (checkEnd()) return;
+      setTimeout(advance, SHOT ? 0 : 650); return;
+    }
+    maybeEnrage(next);
+  }
   if (next.stunned) {
     next.stunned = false; next.acted = true;
     log(`<b class="${next.side}">${next.name}</b> is stunned and loses the turn.`);
@@ -116,7 +136,7 @@ function refreshPanel() {
     const li = document.createElement('li');
     li.className = u.side + (u === a ? ' active' : '') + (u.acted && u !== a ? ' done' : '');
     const frac = Math.max(0, Math.round(u.hp / u.maxHp * 100));
-    li.innerHTML = `<span class="dot" style="background:${CLASSES[u.cls].color}"></span>${u.name}${u.stunned ? ' ✦' : ''}` +
+    li.innerHTML = `<span class="dot" style="background:${CLASSES[u.cls].color}"></span>${u.name}${u.stunned ? ' ✦' : ''}${u.burn ? ' 🔥' : ''}${u.slowed ? ' ❄' : ''}${u.shield ? ' 🛡' : ''}${u.enraged ? ' ♛' : ''}` +
       `<span class="hp-mini"><span class="hp-track"><span class="hp-mini-fill" style="width:${frac}%"></span></span>${u.hp}/${u.maxHp}</span>`;
     ol.appendChild(li);
   }
@@ -124,7 +144,17 @@ function refreshPanel() {
   if (u) {
     const c = CLASSES[u.cls];
     $('unit-name').textContent = `${u.name} · ${c.label}`;
-    $('unit-sub').textContent = `${u.side === 'ally' ? 'Your banner' : 'Ashen Warband'} — standing on ${terrainAt(state, u.x, u.y).name}`;
+    const terr = terrainAt(state, u.x, u.y);
+    const terrBonus = [terr.def ? `+${terr.def} DEF` : '', terr.avoid ? `+${terr.avoid} avoid` : '',
+      terr.rangeBonus ? '+1 range' : '', terr.heal ? `heals ${terr.heal}/round` : ''].filter(Boolean).join(' · ');
+    $('unit-sub').textContent = `${u.side === 'ally' ? 'Your banner' : 'Ashen Warband'} — ${terr.name}${terrBonus ? ' (' + terrBonus + ')' : ''}`;
+    const chips = [];
+    if (u.burn) chips.push(`<span class="chip burn">🔥 Burning ${u.burn}</span>`);
+    if (u.slowed) chips.push('<span class="chip slow">❄ Slowed −2 move</span>');
+    if (u.shield) chips.push(`<span class="chip shield">🛡 Shield ${u.shield}</span>`);
+    if (u.stunned) chips.push('<span class="chip stun">✦ Stunned</span>');
+    if (u.enraged) chips.push('<span class="chip rage">♛ Enraged +3</span>');
+    $('unit-status').innerHTML = chips.join('');
     $('hp-fill').style.width = Math.max(0, u.hp / u.maxHp * 100) + '%';
     $('hp-text').textContent = `${u.hp} / ${u.maxHp} HP`;
     $('unit-stats').innerHTML =
@@ -135,6 +165,11 @@ function refreshPanel() {
   const mine = a && a.side === 'ally' && !busy && !state.over;
   $('btn-attack').disabled = !mine || !targetsInRange(a).length;
   $('btn-ability').disabled = !mine || a.abilityUsed;
+  if (a && a.side === 'ally') {
+    $('btn-ability').textContent = '✦ ' + CLASSES[a.cls].ability;
+    $('btn-ability').title = CLASSES[a.cls].abilityText;
+    $('btn-attack').title = 'Attack a foe in range. Flanking (an ally beside the foe) grants +3 damage, +10 hit.';
+  }
   $('btn-wait').disabled = !mine;
   $('btn-end').disabled = !mine;
 }
@@ -177,6 +212,35 @@ function rise(u, color, n = 14) { // healing motes drifting upward
   }
 }
 
+function maybeEnrage(u) {
+  if (u.cls === 'warlord' && !u.enraged && u.hp > 0 && u.hp <= u.maxHp / 2) {
+    u.enraged = true;
+    banner('♛  Varg is ENRAGED!');
+    addFloat(u, 'ENRAGED +3', '#ff5a4a', 22);
+    ring(u, '#ff5a4a', 72); burst(u, '#e04a4a', 26);
+    view.shake = Math.max(view.shake, 6); sfx.enrage();
+    log('<b class="enemy">Warlord Varg</b> enrages — his blows now deal +3 damage!');
+  }
+}
+
+const RANGED = new Set(['archer', 'mage', 'slinger', 'hexer']);
+// Attack animation: ranged units loose an arcing projectile, melee units lunge.
+function strike(attacker, defender, done) {
+  if (SHOT) { done(); return; }
+  const ax = attacker.x * TILE + 36, ay = attacker.y * TILE + 30;
+  const dx = defender.x * TILE + 36, dy = defender.y * TILE + 30;
+  if (RANGED.has(attacker.cls) && dist(attacker, defender) > 1) {
+    sfx.whoosh();
+    view.projectiles.push({ x0: ax, y0: ay, x1: dx, y1: dy, t: 0, dur: 0.34,
+      kind: attacker.cls === 'mage' || attacker.cls === 'hexer' ? 'orb' : 'arrow',
+      color: attacker.cls === 'mage' ? '#ff9a3a' : attacker.cls === 'hexer' ? '#e87ab0' : '#f3e9d2',
+      done });
+  } else {
+    attacker.lunge = { dx: Math.sign(dx - ax) * 15, dy: Math.sign(dy - ay) * 10, t: 0 };
+    setTimeout(done, 170);
+  }
+}
+
 function animateMove(u, pathKeys, done) {
   const pts = pathKeys.map(k => { const [x, y] = k.split(',').map(Number); return [x * TILE + TILE / 2, y * TILE + TILE / 2]; });
   if (SHOT || pts.length < 2) { const [x, y] = pathKeys[pathKeys.length - 1].split(',').map(Number); u.x = x; u.y = y; u.px = u.py = null; done(); return; }
@@ -205,8 +269,16 @@ function dealDamage(attacker, defender, opts = {}) {
     return 0;
   }
   const crit = rng() * 100 < f.crit;
-  const dmg = crit ? Math.round(f.dmg * 1.6) : f.dmg;
+  let dmg = crit ? Math.round(f.dmg * 1.6) : f.dmg;
+  if (f.flank) addFloat(defender, 'FLANK +3', '#8fd0ff', 16);
+  if (defender.shield > 0) {
+    const absorbed = Math.min(defender.shield, dmg);
+    defender.shield -= absorbed; dmg -= absorbed;
+    addFloat(defender, '🛡 -' + absorbed, '#a8d8ff', 17); ring(defender, '#a8d8ff', 44); sfx.shield();
+    log(`<b class="${defender.side}">${defender.name}</b>'s shield absorbs ${absorbed}.`);
+  }
   defender.hp = Math.max(0, defender.hp - dmg);
+  if (crit) view.shake = Math.max(view.shake, 5);
   if (attacker.side === 'ally') stats.damage += dmg;
   addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 28 : 22);
   burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 30 : 17);
@@ -219,7 +291,8 @@ function dealDamage(attacker, defender, opts = {}) {
     addFloat(defender, 'FALLEN', '#ff8a7a', 20);
     log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
     if (attacker.side === 'ally') stats.kills++;
-  }
+    if (defender.cls === 'warlord') view.shake = Math.max(view.shake, 9);
+  } else maybeEnrage(defender);
   return dmg;
 }
 
@@ -232,6 +305,13 @@ function checkEnd() {
   win ? sfx.win() : sfx.lose();
   $('overlay-sigil').textContent = win ? '⚑' : '☠';
   $('overlay-title').textContent = win ? 'VICTORY' : 'DEFEAT';
+  const heroesUp = state.units.filter(u => u.side === 'ally' && u.hp > 0).length;
+  const stars = win ? 1 + (heroesUp >= 4 ? 1 : 0) + (stats.rounds <= 6 ? 1 : 0) : 0;
+  $('overlay-stars').innerHTML = win
+    ? [1, 2, 3].map(i => `<span class="star${i <= stars ? ' lit' : ''}" style="animation-delay:${0.25 + i * 0.3}s">★</span>`).join('') +
+      `<div class="star-note">${['', 'A hard-won ford', 'A banner held high', 'A legend of the dusk'][stars]}${hardMode ? ' · Hard' : ''}</div>`
+    : '';
+  if (win && !SHOT) setTimeout(() => sfx.star(), 500);
   $('overlay-text').textContent = win
     ? 'The Ashen Banner is torn down and the ford is yours. The lanterns along the river burn again.'
     : 'The banner falls in the dusk. Regroup, rethink the crossing, and try again.';
@@ -239,13 +319,13 @@ function checkEnd() {
     [[stats.rounds, 'Rounds'], [stats.kills, 'Foes felled'], [stats.damage, 'Damage dealt'],
      [state.units.filter(u => u.side === 'ally' && u.hp > 0).length, 'Heroes standing']]
     .map(([v, k]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
-  $('btn-next-mission').style.display = win && missionIdx === 0 ? '' : 'none';
+  $('btn-next-mission').style.display = win && missionIdx < MISSIONS.length - 1 ? '' : 'none';
   setTimeout(() => $('overlay').classList.remove('hidden'), SHOT ? 0 : 900);
   return true;
 }
 
 function endTurn(u) {
-  u.acted = true; u.abilityUsed = false;
+  u.acted = true; u.abilityUsed = false; u.slowed = false;
   if (checkEnd()) return;
   advance();
 }
@@ -255,7 +335,7 @@ function enemyAct(u) {
   const plan = planEnemyMove(state, u);
   const finish = () => {
     if (plan && plan.target && plan.target.hp > 0) {
-      setTimeout(() => { dealDamage(u, plan.target); refreshPanel(); setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 620); }, SHOT ? 0 : 260);
+      setTimeout(() => strike(u, plan.target, () => { dealDamage(u, plan.target); refreshPanel(); setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 620); }), SHOT ? 0 : 260);
     } else { busy = false; endTurn(u); }
   };
   if (plan && (plan.node.x !== u.x || plan.node.y !== u.y)) {
@@ -269,9 +349,11 @@ function playerAttack(target) {
   const u = activeUnit(); busy = true; clearModes();
   const bonus = u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0;
   if (bonus) log(`<b class="ally">${u.name}</b> charges — +6 damage!`);
-  dealDamage(u, target, { bonus });
-  refreshPanel();
-  setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 650);
+  strike(u, target, () => {
+    dealDamage(u, target, { bonus });
+    refreshPanel();
+    setTimeout(() => { busy = false; endTurn(u); }, SHOT ? 0 : 650);
+  });
 }
 
 function playerAbility(tile) {
@@ -279,16 +361,19 @@ function playerAbility(tile) {
   const at = (x, y) => unitAt(state, x, y);
   if (u.cls === 'cleric') {
     const t = at(tile.x, tile.y);
-    const amt = Math.min(12, t.maxHp - t.hp); t.hp += amt;
-    addFloat(t, '+' + amt, '#8fe388', 24); rise(t, '#ffe9a8', 20); ring(t, '#8fe388', 46); sfx.heal();
-    log(`<b class="ally">${u.name}</b> mends <b class="ally">${t.name}</b> for <span class="dmg">${amt}</span> HP.`);
+    const amt = Math.min(12, t.maxHp - t.hp); t.hp += amt; t.shield += 6;
+    addFloat(t, '+' + amt, '#8fe388', 24); addFloat(t, '🛡 +6', '#a8d8ff', 17);
+    rise(t, '#ffe9a8', 20); ring(t, '#8fe388', 46); sfx.heal(); setTimeout(() => sfx.shield(), 180);
+    log(`<b class="ally">${u.name}</b> mends <b class="ally">${t.name}</b> for <span class="dmg">${amt}</span> HP and shields them (+6).`);
   } else if (u.cls === 'knight') {
     const t = at(tile.x, tile.y);
+    u.shield += 5; addFloat(u, '🛡 +5', '#a8d8ff', 17); sfx.shield();
     dealDamage(u, t);
     if (t.hp > 0) { t.stunned = true; addFloat(t, 'STUNNED', '#ffe27a', 16);
       log(`<b class="enemy">${t.name}</b> is stunned by the shield bash.`); }
   } else { // archer volley / mage fireball: 3x3 area
     sfx.fire();
+    if (u.cls === 'mage') view.shake = Math.max(view.shake, 7);
     ring({ x: tile.x, y: tile.y, px: tile.x * TILE + 36, py: tile.y * TILE + 36 },
          u.cls === 'mage' ? '#ff8a3a' : '#d9e8a8', 108);
     if (u.cls === 'archer') { // arrow streaks raining onto the area
@@ -304,7 +389,11 @@ function playerAbility(tile) {
       const t = at(tile.x + dx, tile.y + dy);
       burst({ x: tile.x + dx, y: tile.y + dy, px: (tile.x + dx) * TILE + 36, py: (tile.y + dy) * TILE + 36 },
             u.cls === 'mage' ? '#ff8a3a' : '#d9e8a8', 7);
-      if (t && t.side === 'enemy') { dealDamage(u, t, { scale }); hitAny = true; }
+      if (t && t.side === 'enemy') {
+        dealDamage(u, t, { scale }); hitAny = true;
+        if (t.hp > 0 && u.cls === 'mage') { t.burn = 2; addFloat(t, '🔥 BURNING', '#ff8a3a', 15); }
+        if (t.hp > 0 && u.cls === 'archer') { t.slowed = true; addFloat(t, '❄ SLOWED', '#a8d8ff', 15); }
+      }
     }
     if (!hitAny) log(`<b class="ally">${u.name}</b>'s ${CLASSES[u.cls].ability} finds no target.`);
   }
@@ -350,8 +439,8 @@ canvas.addEventListener('mousemove', e => {
       const f = forecast(state, u, occ, { bonus: u.cls === 'lancer' && u.movedTiles >= 3 ? 6 : 0 });
       const terr = terrainAt(state, occ.x, occ.y);
       fc.innerHTML = `<div class="fc-title">⚔ ${u.name} → ${occ.name}</div>
-        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%<br>
-        ${occ.name}: ${occ.hp} HP on ${terr.name}${f.lethal ? ' · <b class="bad">lethal!</b>' : ''}`;
+        Damage <b class="good">${f.dmg}</b> · Hit <b>${f.hit}%</b> · Crit ${f.crit}%${f.flank ? ' · <b class="good">FLANK +3</b>' : ''}<br>
+        ${occ.name}: ${occ.hp} HP${f.shield ? ' + 🛡' + f.shield : ''} on ${terr.name}${terr.def || terr.avoid ? ` (+${terr.def} DEF, +${terr.avoid} avoid)` : ''}${f.lethal ? ' · <b class="bad">lethal!</b>' : ''}`;
       const r = canvas.getBoundingClientRect(), wrap = $('board-wrap').getBoundingClientRect();
       fc.style.left = Math.min(wrap.width - 220, (t.x + 1) / COLS * r.width + (r.left - wrap.left) + 8) + 'px';
       fc.style.top = Math.max(6, t.y / ROWS * r.height + (r.top - wrap.top) - 10) + 'px';
@@ -411,8 +500,13 @@ $('btn-wait').onclick = () => { const u = activeUnit(); if (u && !busy) { log(`<
 $('btn-end').onclick = () => { const u = activeUnit(); if (u && !busy) endTurn(u); };
 $('btn-restart').onclick = () => newGame(missionIdx);
 $('btn-again').onclick = () => newGame(missionIdx);
-$('btn-mission').onclick = () => newGame(missionIdx === 0 ? 1 : 0);
-$('btn-next-mission').onclick = () => newGame(1);
+$('btn-mission').onclick = () => newGame((missionIdx + 1) % MISSIONS.length);
+$('btn-next-mission').onclick = () => newGame(Math.min(MISSIONS.length - 1, missionIdx + 1));
+$('btn-difficulty').onclick = () => {
+  hardMode = !hardMode;
+  $('btn-difficulty').textContent = hardMode ? '♛ Hard' : '⚔ Normal';
+  newGame(missionIdx);
+};
 $('btn-sound').onclick = () => { soundOn = !soundOn; setSound(soundOn); $('btn-sound').textContent = soundOn ? '♪ On' : '♪ Off'; };
 
 document.addEventListener('keydown', e => {
@@ -450,19 +544,26 @@ function stageShot(kind) {
     view.targets = targetsInRange(u);
     view.inspect = byName('Warlord Varg');
     banner('⚔  The Ford at Dusk');
+    byName('Mog').burn = 2; byName('Ser Bram').shield = 5; byName('Skitter').slowed = true;
     slash(byName('Mog')); burst(byName('Mog'), '#e0653a', 14);
-    addFloat(byName('Mog'), '-9', '#ffd94a', 23);
+    addFloat(byName('Mog'), 'FLANK -12', '#ffd94a', 23);
     rise(byName('Sister Pell'), '#ffe9a8', 10);
+    log('<b class="ally">Ser Bram</b> flanks <b class="enemy">Mog</b> — +3 damage!');
+    log('<b class="enemy">Mog</b> is 🔥 burning.');
   } else if (kind === 'combat') {
     const u = byName('Odo');
     view.active = u; busy = false; selectUnit(u);
     view.mode = 'ability'; view.abilityTiles = abilityTilesFor(u);
     $('btn-ability').classList.add('armed');
+    byName('Mog').burn = 2; byName('Harg').burn = 2; byName('Warlord Varg').enraged = true;
+    byName('Warlord Varg').hp = 19;
     ring(byName('Mog'), '#ff8a3a', 108);
     burst(byName('Mog'), '#ff8a3a', 30); burst(byName('Harg'), '#ffb03a', 22);
     burst(byName('Skitter'), '#ffd94a', 14);
-    addFloat(byName('Mog'), '-11', '#ffd94a', 24);
+    addFloat(byName('Mog'), '-11 🔥', '#ffd94a', 24);
     addFloat(byName('Harg'), 'CRIT -14', '#ff9a3a', 26);
+    view.projectiles.push({ x0: 3 * TILE + 36, y0: 5 * TILE + 30, x1: 7 * TILE + 36, y1: 4 * TILE + 30,
+      t: 0.62, dur: 99, kind: 'orb', color: '#ff9a3a' });
     banner('✦  Fireball!');
     view.inspect = u;
   } else if (kind === 'ability') {
@@ -476,8 +577,11 @@ function stageShot(kind) {
       view.particles.push({ x: ax - 30, y: ay - 58, vx: 300, vy: 560, r: 2.4,
                             color: '#f3e9d2', life: 0.5 + rng() * 0.3, streak: true });
     }
+    byName('Peb').slowed = true; byName('Vex').slowed = true; byName('Wren').shield = 6;
     ring(byName('Peb'), '#d9e8a8', 84);
-    addFloat(byName('Peb'), '-7', '#ffd94a', 23);
+    addFloat(byName('Peb'), '-7 ❄', '#ffd94a', 23);
+    view.projectiles.push({ x0: 4 * TILE + 36, y0: 2 * TILE + 30, x1: 9 * TILE + 36, y1: 3 * TILE + 30,
+      t: 0.55, dur: 99, kind: 'arrow', color: '#f3e9d2' });
     banner('➶  Volley!');
     log('<b class="ally">Sister Pell</b> mends <b class="ally">Wren</b> for <span class="dmg">6</span> HP.');
   } else if (kind === 'victory') {
@@ -503,7 +607,16 @@ function frame(now) {
   view.slashes = view.slashes.filter(s => s.life > 0);
   for (const f of view.floats) { f.y -= 34 * dt; f.life -= dt; }
   view.floats = view.floats.filter(f => f.life > 0);
-  for (const u of state.units) if (u.flash > 0) u.flash--;
+  for (const u of state.units) {
+    if (u.flash > 0) u.flash--;
+    if (u.lunge) { u.lunge.t += dt * 5.2; if (u.lunge.t >= 1) u.lunge = null; }
+  }
+  view.shake = Math.max(0, (view.shake || 0) - dt * 26);
+  for (const p of view.projectiles || []) {
+    p.t += dt / p.dur;
+    if (p.t >= 1 && !p.landed) { p.landed = true; if (p.done) p.done(); }
+  }
+  view.projectiles = (view.projectiles || []).filter(p => !p.landed);
   drawBoard(ctx, state, view);
   requestAnimationFrame(frame);
 }

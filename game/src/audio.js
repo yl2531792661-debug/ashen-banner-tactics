@@ -28,6 +28,11 @@ export const sfx = {
   fire: () => tone(90, 0.45, 'sawtooth', 0.18, 160),
   death: () => tone(300, 0.5, 'triangle', 0.14, -220),
   turn: () => { tone(392, 0.14, 'triangle', 0.09); tone(523, 0.2, 'triangle', 0.09, 0, 0.11); },
+  burn: () => { tone(240, 0.3, 'sawtooth', 0.08, 320); tone(1200, 0.16, 'sine', 0.05, -700, 0.05); },
+  shield: () => { tone(784, 0.2, 'sine', 0.08); tone(1175, 0.28, 'sine', 0.07, 0, 0.08); },
+  enrage: () => { tone(98, 0.55, 'sawtooth', 0.18, 60); tone(147, 0.55, 'sawtooth', 0.14, 40, 0.06); },
+  whoosh: () => tone(900, 0.22, 'sine', 0.06, -620),
+  star: () => [1046, 1318, 1568].forEach((f, i) => tone(f, 0.3, 'sine', 0.09, 0, i * 0.13)),
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.12, 0, i * 0.16)),
   lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.4, 'triangle', 0.12, 0, i * 0.2)),
 };
