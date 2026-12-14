@@ -30,7 +30,7 @@ export const CLASSES = {
              color: '#c94a7a', dark: '#6e2440', ability: 'Hex', abilityText: 'Curses that ignore half your defence.' },
   slinger: { label: 'Rubble Slinger', hp: 19, atk: 8, def: 3, move: 4, range: [2, 3], speed: 8, hit: 88,
              color: '#d8a04a', dark: '#7a581d', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
-  warlord: { label: 'Warlord Varg', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
+  warlord: { label: 'Dread Warlord', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
              color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'His warband fights harder near him.', boss: true },
 };
 

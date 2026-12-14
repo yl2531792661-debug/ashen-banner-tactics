@@ -32,7 +32,8 @@ function newGame(idx) {
   };
   stats = { kills: 0, damage: 0, rounds: 1 };
   view = { time: 0, hover: null, reachable: null, attackTiles: null, abilityTiles: null,
-           path: null, targets: null, particles: [], floats: [], active: null, mode: 'move' };
+           path: null, targets: null, particles: [], floats: [], rings: [], slashes: [],
+           active: null, mode: 'move' };
   $('mission-line').textContent = m.name + (idx === 0 ? ' — rout the Ashen Warband' : ' — hold the chapel');
   $('objective').textContent = m.objective;
   $('btn-mission').textContent = idx === 0 ? 'Mission II ▸' : '◂ Mission I';
@@ -62,7 +63,7 @@ function startRound(first = false) {
 
 function banner(text) {
   const b = $('banner'); b.textContent = text; b.classList.remove('hidden');
-  clearTimeout(banner._t); banner._t = setTimeout(() => b.classList.add('hidden'), 1500);
+  clearTimeout(banner._t); banner._t = setTimeout(() => b.classList.add('hidden'), SHOT ? 60000 : 1500);
 }
 
 function advance() {
@@ -114,7 +115,9 @@ function refreshPanel() {
   for (const u of order()) {
     const li = document.createElement('li');
     li.className = u.side + (u === a ? ' active' : '') + (u.acted && u !== a ? ' done' : '');
-    li.innerHTML = `<span class="dot"></span>${u.name}${u.stunned ? ' ✦' : ''}<span class="hp-mini">${u.hp}/${u.maxHp} HP</span>`;
+    const frac = Math.max(0, Math.round(u.hp / u.maxHp * 100));
+    li.innerHTML = `<span class="dot" style="background:${CLASSES[u.cls].color}"></span>${u.name}${u.stunned ? ' ✦' : ''}` +
+      `<span class="hp-mini"><span class="hp-track"><span class="hp-mini-fill" style="width:${frac}%"></span></span>${u.hp}/${u.maxHp}</span>`;
     ol.appendChild(li);
   }
   const u = view.inspect || a;
@@ -151,9 +154,26 @@ function addFloat(u, text, color = '#ffd94a', size = 21) {
 function burst(u, color, n = 16) {
   const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
   for (let i = 0; i < n; i++) {
-    const ang = rng() * Math.PI * 2, sp = 40 + rng() * 130;
-    view.particles.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 60,
-                          r: 2 + rng() * 3.5, color, life: 0.7 + rng() * 0.5 });
+    const ang = rng() * Math.PI * 2, sp = 40 + rng() * 150;
+    view.particles.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 70,
+                          r: 2 + rng() * 3.8, color, life: 0.7 + rng() * 0.55,
+                          streak: i % 3 === 0 });
+  }
+}
+function ring(u, color, maxR = 58) {
+  const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
+  view.rings.push({ x: cx, y: cy, r: 8, maxR, color, life: 1 });
+}
+function slash(u, color = '#ffe9b8') {
+  const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
+  view.slashes.push({ x: cx, y: cy, a0: -2.2 + rng() * 0.7, color, life: 1 });
+}
+function rise(u, color, n = 14) { // healing motes drifting upward
+  const cx = u.px ?? u.x * TILE + TILE / 2, cy = u.py ?? u.y * TILE + TILE / 2;
+  for (let i = 0; i < n; i++) {
+    view.particles.push({ x: cx - 22 + rng() * 44, y: cy + 22 - rng() * 16,
+                          vx: (rng() - 0.5) * 24, vy: -46 - rng() * 46,
+                          r: 1.8 + rng() * 2.6, color, life: 0.9 + rng() * 0.6 });
   }
 }
 
@@ -188,12 +208,14 @@ function dealDamage(attacker, defender, opts = {}) {
   const dmg = crit ? Math.round(f.dmg * 1.6) : f.dmg;
   defender.hp = Math.max(0, defender.hp - dmg);
   if (attacker.side === 'ally') stats.damage += dmg;
-  addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 26 : 21);
-  burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 26 : 15);
+  addFloat(defender, (crit ? 'CRIT ' : '') + '-' + dmg, crit ? '#ff9a3a' : '#ffd94a', crit ? 28 : 22);
+  burst(defender, crit ? '#ffb03a' : '#e0653a', crit ? 30 : 17);
+  slash(defender, crit ? '#ffb03a' : '#ffe9b8');
+  if (crit) ring(defender, '#ffb03a', 52);
   crit ? sfx.crit() : sfx.hit();
   log(`<b class="${attacker.side}">${attacker.name}</b> hits <b class="${defender.side}">${defender.name}</b> for <span class="dmg">${dmg}</span>${crit ? ' (critical!)' : ''}.`);
   if (defender.hp <= 0) {
-    burst(defender, '#f3e9d2', 30); sfx.death();
+    burst(defender, '#f3e9d2', 34); ring(defender, '#f3e9d2', 64); rise(defender, '#cfd6de', 12); sfx.death();
     addFloat(defender, 'FALLEN', '#ff8a7a', 20);
     log(`<b class="${defender.side}">${defender.name}</b> has fallen.`);
     if (attacker.side === 'ally') stats.kills++;
@@ -258,7 +280,7 @@ function playerAbility(tile) {
   if (u.cls === 'cleric') {
     const t = at(tile.x, tile.y);
     const amt = Math.min(12, t.maxHp - t.hp); t.hp += amt;
-    addFloat(t, '+' + amt, '#8fe388', 23); burst(t, '#ffe9a8', 18); sfx.heal();
+    addFloat(t, '+' + amt, '#8fe388', 24); rise(t, '#ffe9a8', 20); ring(t, '#8fe388', 46); sfx.heal();
     log(`<b class="ally">${u.name}</b> mends <b class="ally">${t.name}</b> for <span class="dmg">${amt}</span> HP.`);
   } else if (u.cls === 'knight') {
     const t = at(tile.x, tile.y);
@@ -267,6 +289,15 @@ function playerAbility(tile) {
       log(`<b class="enemy">${t.name}</b> is stunned by the shield bash.`); }
   } else { // archer volley / mage fireball: 3x3 area
     sfx.fire();
+    ring({ x: tile.x, y: tile.y, px: tile.x * TILE + 36, py: tile.y * TILE + 36 },
+         u.cls === 'mage' ? '#ff8a3a' : '#d9e8a8', 108);
+    if (u.cls === 'archer') { // arrow streaks raining onto the area
+      for (let i = 0; i < 22; i++) {
+        const ax = (tile.x - 1) * TILE + rng() * TILE * 3, ay = (tile.y - 1) * TILE + rng() * TILE * 3;
+        view.particles.push({ x: ax - 46, y: ay - 88, vx: 300, vy: 560, r: 2.4,
+                              color: '#f3e9d2', life: 0.34 + rng() * 0.14, streak: true });
+      }
+    }
     const scale = u.cls === 'archer' ? 0.6 : 1;
     let hitAny = false;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -418,14 +449,21 @@ function stageShot(kind) {
     view.active = u; busy = false; selectUnit(u);
     view.targets = targetsInRange(u);
     view.inspect = byName('Warlord Varg');
+    banner('⚔  The Ford at Dusk');
+    slash(byName('Mog')); burst(byName('Mog'), '#e0653a', 14);
+    addFloat(byName('Mog'), '-9', '#ffd94a', 23);
+    rise(byName('Sister Pell'), '#ffe9a8', 10);
   } else if (kind === 'combat') {
     const u = byName('Odo');
     view.active = u; busy = false; selectUnit(u);
     view.mode = 'ability'; view.abilityTiles = abilityTilesFor(u);
     $('btn-ability').classList.add('armed');
-    burst(byName('Mog'), '#ff8a3a', 22); burst(byName('Harg'), '#ffb03a', 16);
-    addFloat(byName('Mog'), '-11', '#ffd94a', 23);
-    addFloat(byName('Harg'), 'CRIT -14', '#ff9a3a', 24);
+    ring(byName('Mog'), '#ff8a3a', 108);
+    burst(byName('Mog'), '#ff8a3a', 30); burst(byName('Harg'), '#ffb03a', 22);
+    burst(byName('Skitter'), '#ffd94a', 14);
+    addFloat(byName('Mog'), '-11', '#ffd94a', 24);
+    addFloat(byName('Harg'), 'CRIT -14', '#ff9a3a', 26);
+    banner('✦  Fireball!');
     view.inspect = u;
   } else if (kind === 'ability') {
     const u = byName('Tamsin');
@@ -433,6 +471,14 @@ function stageShot(kind) {
     view.mode = 'attack'; view.targets = targetsInRange(u);
     $('btn-attack').classList.add('armed');
     view.inspect = byName('Peb');
+    for (let i = 0; i < 16; i++) { // volley streaks frozen mid-flight
+      const ax = 7 * TILE + rng() * TILE * 3, ay = 2 * TILE + rng() * TILE * 3;
+      view.particles.push({ x: ax - 30, y: ay - 58, vx: 300, vy: 560, r: 2.4,
+                            color: '#f3e9d2', life: 0.5 + rng() * 0.3, streak: true });
+    }
+    ring(byName('Peb'), '#d9e8a8', 84);
+    addFloat(byName('Peb'), '-7', '#ffd94a', 23);
+    banner('➶  Volley!');
     log('<b class="ally">Sister Pell</b> mends <b class="ally">Wren</b> for <span class="dmg">6</span> HP.');
   } else if (kind === 'victory') {
     for (const e of state.units) if (e.side === 'enemy') e.hp = 0;
@@ -448,9 +494,13 @@ if (SHOT) { busy = false; $('banner').classList.add('hidden'); stageShot(SHOT); 
 let last = performance.now();
 function frame(now) {
   view.time = now;
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  for (const p of view.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; p.life -= dt; }
+  const dt = Math.min(0.05, (now - last) / 1000) * (SHOT ? 0.1 : 1); last = now;
+  for (const p of view.particles) { p.x += p.vx * dt; p.y += p.vy * dt; if (!p.streak) p.vy += 260 * dt; p.life -= dt; }
   view.particles = view.particles.filter(p => p.life > 0);
+  for (const r of view.rings) { r.life -= dt * 1.9; r.r += (r.maxR - r.r) * dt * 7; }
+  view.rings = view.rings.filter(r => r.life > 0);
+  for (const s of view.slashes) s.life -= dt * 3.4;
+  view.slashes = view.slashes.filter(s => s.life > 0);
   for (const f of view.floats) { f.y -= 34 * dt; f.life -= dt; }
   view.floats = view.floats.filter(f => f.life > 0);
   for (const u of state.units) if (u.flash > 0) u.flash--;
