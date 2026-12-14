@@ -254,7 +254,7 @@ function refreshPanel() {
     : '👁 arrows = enemy intent · flank/advantage crits = COUNTER HIT · kills earn levels.';
 }
 
-// Painted portrait of the inspected unit, drawn with the same sprite art.
+// Abstract avatar head of the inspected unit — same emblem as victory.
 let portraitKey = '';
 function drawPortrait(u) {
   const k = u.name + '|' + u.cls + '|' + (u.enraged ? 1 : 0);
@@ -262,7 +262,6 @@ function drawPortrait(u) {
   portraitKey = k;
   const pc = $('portrait'), p = pc.getContext('2d');
   p.clearRect(0, 0, pc.width, pc.height);
-  // v9: the same arched bust plate as the victory lineup, at panel size
   drawBustPortrait(p, { ...u, x: 0, y: 0 }, pc.width, pc.height, 900);
 }
 
@@ -457,14 +456,14 @@ function checkEnd() {
       `<div class="star-note">${['', 'A hard-won ford', 'A banner held high', 'A legend of the dusk'][stars]}${hardMode ? ' · Hard' : ''}</div>`
     : '';
   if (win && !SHOT) setTimeout(() => sfx.star(), 500);
-  // the company lineup: large arched bust plates, each hero with their own
-  // motif and expression; the fallen are greyed with dignity
+  // the company lineup: big abstract avatar heads, poster style;
+  // the fallen are greyed with dignity
   const lineup = $('overlay-lineup'); lineup.innerHTML = '';
   for (const h of state.units.filter(u => u.side === 'ally')) {
     const wrap = document.createElement('div');
     wrap.className = 'face' + (h.hp > 0 ? '' : ' fallen');
-    const cv = document.createElement('canvas'); cv.width = 184; cv.height = 236;
-    drawBustPortrait(cv.getContext('2d'), { ...h, x: 0, y: 0 }, 184, 236, 900);
+    const cv = document.createElement('canvas'); cv.width = 220; cv.height = 220;
+    drawBustPortrait(cv.getContext('2d'), { ...h, x: 0, y: 0 }, 220, 220, 900);
     const label = document.createElement('span');
     label.textContent = h.name.replace('Ser ', '').replace('Sister ', '');
     wrap.append(cv, label); lineup.appendChild(wrap);

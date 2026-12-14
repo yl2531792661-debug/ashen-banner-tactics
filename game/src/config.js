@@ -11,27 +11,28 @@ export const TERRAIN = {
   'r': { name: 'Rubble', cost: 2, def: 1, avoid: 5 },
 };
 
+// v10 abstract poster palette: flat, saturated colour fields per class.
 export const CLASSES = {
   knight:  { label: 'Banner Knight', hp: 30, atk: 11, def: 6, move: 4, range: [1, 1], speed: 6, hit: 88,
-             color: '#4a9be8', dark: '#24507e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn. Bram gains a 5-point shield.' },
+             color: '#245bff', dark: '#12306e', ability: 'Shield Bash', abilityText: 'Strike and stun: the target skips its next turn. Bram gains a 5-point shield.' },
   lancer:  { label: 'Dawn Lancer', hp: 24, atk: 10, def: 4, move: 6, range: [1, 1], speed: 9, hit: 90,
-             color: '#3ec6b8', dark: '#1d6e64', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage.' },
+             color: '#00c2b8', dark: '#04665f', ability: 'Charge', abilityText: 'After moving 3+ tiles, your strike deals +6 damage.' },
   archer:  { label: 'Yew Archer', hp: 20, atk: 9, def: 3, move: 4, range: [2, 3], speed: 8, hit: 92,
-             color: '#7ac74f', dark: '#3f6e26', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage and slow survivors (−2 move).' },
+             color: '#3fae2a', dark: '#1c5413', ability: 'Volley', abilityText: 'Rain arrows on a 3×3 area for 60% damage and slow survivors (−2 move).' },
   mage:    { label: 'Ember Mage', hp: 18, atk: 12, def: 2, move: 4, range: [1, 2], speed: 7, hit: 86,
-             color: '#b678e8', dark: '#653a8c', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage and set survivors burning (3/round, 2 rounds).' },
+             color: '#7b2ff7', dark: '#3d1478', ability: 'Fireball', abilityText: 'Blast a tile and its neighbours for full damage and set survivors burning (3/round, 2 rounds).' },
   cleric:  { label: 'Lantern Cleric', hp: 21, atk: 7, def: 3, move: 4, range: [1, 2], speed: 7, hit: 90,
-             color: '#e8d44a', dark: '#8c7a1d', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles and wrap them in a 6-point shield.' },
+             color: '#ffb800', dark: '#8a5f00', ability: 'Mend', abilityText: 'Restore 12 HP to an ally within 3 tiles and wrap them in a 6-point shield.' },
   brute:   { label: 'Ash Brute', hp: 34, atk: 12, def: 5, move: 3, range: [1, 1], speed: 4, hit: 80,
-             color: '#e04a4a', dark: '#7e2424', ability: 'Cleave', abilityText: 'Heavy axe swings that shake the line.' },
+             color: '#e63a2e', dark: '#6e130d', ability: 'Cleave', abilityText: 'Heavy axe swings that shake the line.' },
   skirm:   { label: 'Cinder Skirmisher', hp: 20, atk: 9, def: 3, move: 6, range: [1, 1], speed: 10, hit: 90,
-             color: '#e8843a', dark: '#8c4a1d', ability: 'Slip Away', abilityText: 'Fast, and hard to pin down.' },
+             color: '#ff7a00', dark: '#7a3800', ability: 'Slip Away', abilityText: 'Fast, and hard to pin down.' },
   hexer:   { label: 'Ash Hexer', hp: 17, atk: 11, def: 2, move: 4, range: [1, 2], speed: 6, hit: 85,
-             color: '#c94a7a', dark: '#6e2440', ability: 'Hex', abilityText: 'Curses that ignore half your defence.' },
+             color: '#ff2e8f', dark: '#6e0f3d', ability: 'Hex', abilityText: 'Curses that ignore half your defence.' },
   slinger: { label: 'Rubble Slinger', hp: 19, atk: 8, def: 3, move: 4, range: [2, 3], speed: 8, hit: 88,
-             color: '#d8a04a', dark: '#7a581d', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
+             color: '#c98a2d', dark: '#5e3d0e', ability: 'Lobbed Stone', abilityText: 'Stones arc over the front line.' },
   warlord: { label: 'Dread Warlord', hp: 44, atk: 14, def: 7, move: 4, range: [1, 1], speed: 5, hit: 88,
-             color: '#8c2b2b', dark: '#4a1414', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
+             color: '#8c1020', dark: '#2e050b', ability: 'Dread Banner', abilityText: 'Warband within 2 tiles deals +2 damage. Below half health he enrages: +3 damage.', boss: true },
 };
 
 // Weapon arms (original rock-paper-scissors, inspired by classic tactics):
