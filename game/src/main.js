@@ -267,7 +267,8 @@ function drawPortrait(u) {
   p.clearRect(0, 0, 72, 72); p.fillStyle = g; p.fillRect(0, 0, 72, 72);
   p.fillStyle = 'rgba(255,190,110,0.25)';
   p.beginPath(); p.arc(14, 10, 16, 0, 7); p.fill();
-  p.save(); p.translate(36, 44); p.scale(0.82, 0.82); p.translate(-36, -44);
+  // zoom on the head so each character's distinct face fills the portrait
+  p.save(); p.translate(36, 31); p.scale(1.22, 1.22); p.translate(-36, -23);
   drawUnitBody(p, { ...u, x: 0, y: 0, shield: 0, burn: 0, slowed: false, stunned: false }, 36, 42, 900);
   p.restore();
 }
@@ -462,6 +463,23 @@ function checkEnd() {
       `<div class="star-note">${['', 'A hard-won ford', 'A banner held high', 'A legend of the dusk'][stars]}${hardMode ? ' · Hard' : ''}</div>`
     : '';
   if (win && !SHOT) setTimeout(() => sfx.star(), 500);
+  // the company lineup: every hero's own face, fallen ones greyed
+  const lineup = $('overlay-lineup'); lineup.innerHTML = '';
+  for (const h of state.units.filter(u => u.side === 'ally')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'face' + (h.hp > 0 ? '' : ' fallen');
+    const cv = document.createElement('canvas'); cv.width = cv.height = 84;
+    const p = cv.getContext('2d');
+    const g = p.createRadialGradient(42, 30, 6, 42, 46, 58);
+    g.addColorStop(0, CLASSES[h.cls].color); g.addColorStop(1, '#211a30');
+    p.fillStyle = g; p.fillRect(0, 0, 84, 84);
+    p.save(); p.translate(42, 40); p.scale(1.5, 1.5); p.translate(-42, -27);
+    drawUnitBody(p, { ...h, x: 0, y: 0, shield: 0, burn: 0, slowed: false, stunned: false }, 42, 46, 900);
+    p.restore();
+    const label = document.createElement('span');
+    label.textContent = h.name.replace('Ser ', '').replace('Sister ', '');
+    wrap.append(cv, label); lineup.appendChild(wrap);
+  }
   $('overlay-text').textContent = win
     ? 'The Ashen Banner is torn down and the ford is yours. The lanterns along the river burn again.'
     : 'The banner falls in the dusk. Regroup, rethink the crossing, and try again.';

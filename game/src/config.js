@@ -82,6 +82,54 @@ export const PERSONALITIES = {
   'Warlord Varg': { quote: '“Ashes remember every name.”',
                    crit: 'Kneel!', kill: 'Ashes to ashes.', hurt: 'You dare?!', enrage: 'BURN WITH ME!' },
 };
+// Distinct faces: every named hero (and Varg) has a hand-designed look —
+// skin tone, hair, facial hair, expression and a signature mark. Enemy
+// grunts pick a class variant by name, so no two foes share a face either.
+export const FACES = {
+  'Ser Bram':    { skin: '#c98a5a', hair: '#4a3423', style: 'short', beard: 'full', beardColor: '#6e5a44',
+                   expr: 'stern', eyes: '#3a2a18', scar: 'cheek', brow: 'heavy' },
+  'Wren':        { skin: '#f2c9a0', hair: '#c75b2a', style: 'ponytail', beard: 'none',
+                   expr: 'grin', eyes: '#2e7d4f', freckles: true, brow: 'light' },
+  'Tamsin':      { skin: '#8a5638', hair: '#1d1410', style: 'braid', beard: 'none',
+                   expr: 'calm', eyes: '#2a1a10', earring: true, brow: 'arched' },
+  'Odo':         { skin: '#f0d0b0', hair: '#e8e2d4', style: 'bald', beard: 'long', beardColor: '#ddd5c2',
+                   expr: 'wild', eyes: '#4a6a9a', glasses: true, brow: 'singed' },
+  'Sister Pell': { skin: '#d9a06b', hair: '#33241a', style: 'bun', beard: 'none',
+                   expr: 'gentle', eyes: '#4a2e1a', circlet: true, mole: true, brow: 'soft' },
+  'Warlord Varg': { skin: '#a89a8c', hair: '#241c18', style: 'wild', beard: 'full', beardColor: '#3a3230',
+                   expr: 'menacing', eyes: '#ff5a3a', scar: 'face', crown: true, glowEye: true, brow: 'heavy' },
+};
+export const CLASS_FACES = {
+  brute: [
+    { skin: '#9aa06b', hair: '#2e2a1a', style: 'mohawk', beard: 'stubble', expr: 'angry', eyes: '#5a1a1a', tusks: true, scar: 'brow', brow: 'heavy' },
+    { skin: '#b08a62', hair: '#1d1410', style: 'bald', beard: 'full', beardColor: '#241a12', expr: 'menacing', eyes: '#2a1a10', tusks: true, earring: true, brow: 'heavy' },
+    { skin: '#8f9a72', hair: '#6e3a1d', style: 'wild', beard: 'stubble', expr: 'wild', eyes: '#7a2a1a', tusks: true, scar: 'cheek', brow: 'heavy' },
+  ],
+  skirm: [
+    { skin: '#8fae5a', hair: '#24301a', style: 'mohawk', beard: 'none', expr: 'sly', eyes: '#c9a227', ears: 'pointy', brow: 'light' },
+    { skin: '#a8b86b', hair: '#3a2a14', style: 'short', beard: 'none', expr: 'grin', eyes: '#8c3a1d', ears: 'pointy', eyepatch: true, brow: 'light' },
+    { skin: '#7d9a52', hair: '#14100c', style: 'wild', beard: 'none', expr: 'angry', eyes: '#d8d8c8', ears: 'pointy', scar: 'brow', brow: 'heavy' },
+  ],
+  hexer: [
+    { skin: '#d8c8bc', hair: '#5a2a4a', style: 'long', beard: 'none', expr: 'sly', eyes: '#b678e8', mask: 'half', brow: 'arched' },
+    { skin: '#c9b8a8', hair: '#1d1410', style: 'braid', beard: 'none', expr: 'menacing', eyes: '#ff7ab0', glowEye: true, brow: 'arched' },
+    { skin: '#e0d0c0', hair: '#8c8c96', style: 'bun', beard: 'none', expr: 'calm', eyes: '#6a4a8c', mole: true, brow: 'soft' },
+  ],
+  slinger: [
+    { skin: '#c98a5a', hair: '#241a12', style: 'short', beard: 'none', expr: 'calm', eyes: '#2a1a10', mask: 'cloth', brow: 'heavy' },
+    { skin: '#a8703f', hair: '#14100c', style: 'mohawk', beard: 'stubble', expr: 'sly', eyes: '#3a2a18', mask: 'cloth', earring: true, brow: 'light' },
+    { skin: '#e0b088', hair: '#6e4a26', style: 'ponytail', beard: 'none', expr: 'grin', eyes: '#2e5a7d', freckles: true, brow: 'light' },
+  ],
+};
+export function faceFor(u) {
+  if (FACES[u.name]) return FACES[u.name];
+  const variants = CLASS_FACES[u.cls];
+  if (!variants) return { skin: u.side === 'enemy' ? '#cf9470' : '#eec39a', hair: '#3a2a1a',
+                          style: 'short', beard: 'none', expr: 'calm', eyes: '#2a1a10', brow: 'soft' };
+  let h = 0; for (const ch of u.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return variants[h % variants.length];
+}
+
 export const GENERIC_BARKS = {
   ally:  { crit: 'Got you!', kill: 'Down!', hurt: 'Hold on…' },
   enemy: { crit: 'Ha!', kill: 'For Varg!', hurt: 'Gah!' },

@@ -1,6 +1,6 @@
 // Ashen Banner — canvas rendering: a dusk battlefield with painted terrain,
 // rim-lit unit sprites, glowing overlays and juicy combat effects.
-import { COLS, ROWS, TILE, CLASSES, BONDS } from './config.js';
+import { COLS, ROWS, TILE, CLASSES, BONDS, faceFor } from './config.js';
 import { key } from './rules.js';
 
 function hash(x, y, n = 0) {
@@ -232,6 +232,273 @@ const CLASS_ICON = {
   brute: '✕', skirm: '»', hexer: '☾', slinger: '●', warlord: '♛',
 };
 
+// ---- distinct faces -------------------------------------------------------
+// One drawing routine serves the board sprite and the larger panel portrait
+// (same code, scaled), so a hero looks like themselves at every size.
+// hy = head centre. Base = ears/skin/eyes/brows; trim (drawn after class
+// headgear) = hair, beard, mouth and each character's signature mark.
+function drawFaceBase(ctx, cx, hy, f) {
+  const outline = 'rgba(24,16,26,0.85)';
+  // ears — pointy for goblin skirmishers, round for everyone else
+  ctx.fillStyle = f.skin; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    if (f.ears === 'pointy') {
+      ctx.moveTo(cx + s * 8, hy - 3); ctx.lineTo(cx + s * 16, hy - 7); ctx.lineTo(cx + s * 9, hy + 3);
+    } else {
+      ctx.ellipse(cx + s * 9.6, hy + 0.5, 2.6, 3.4, 0, 0, 7);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  // head with jaw shading and warm rim light
+  ctx.fillStyle = f.skin; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(cx, hy, 9.8, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(120,60,30,0.18)';
+  ctx.beginPath(); ctx.arc(cx, hy + 3.4, 8.2, 0.35, Math.PI - 0.35); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,196,110,0.8)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, hy, 9.8, -2.4, -0.9); ctx.stroke();
+  // cheeks
+  ctx.fillStyle = 'rgba(232,120,90,0.28)';
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + s * 6.2, hy + 3.4, 2.4, 1.5, 0, 0, 7); ctx.fill(); }
+  if (f.freckles) {
+    ctx.fillStyle = 'rgba(150,80,40,0.75)';
+    for (const [dx, dy] of [[-5, 2.6], [-3.4, 3.4], [-1.6, 2.8], [1.6, 2.8], [3.4, 3.4], [5, 2.6], [0, 3.6]]) {
+      ctx.beginPath(); ctx.arc(cx + dx, hy + dy, 0.65, 0, 7); ctx.fill();
+    }
+  }
+  // nose
+  ctx.strokeStyle = 'rgba(110,60,35,0.65)'; ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx + 0.6, hy + 0.6); ctx.lineTo(cx - 0.4, hy + 3); ctx.stroke();
+  // eyes: almond white, coloured iris, highlight — expression tilts them
+  const angry = f.expr === 'angry' || f.expr === 'menacing';
+  for (const s of [-1, 1]) {
+    const ex = cx + s * 3.7, ey = hy - 0.6;
+    ctx.fillStyle = '#fdf6ea';
+    ctx.beginPath(); ctx.ellipse(ex, ey, 2.1, angry ? 1.5 : 1.9, s * (angry ? -0.35 : 0), 0, 7); ctx.fill();
+    ctx.fillStyle = f.glowEye && s < 0 ? '#ff3a2a' : f.eyes;
+    ctx.beginPath(); ctx.arc(ex, ey + 0.15, 1.25, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1a1210';
+    ctx.beginPath(); ctx.arc(ex, ey + 0.15, 0.62, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath(); ctx.arc(ex - 0.45, ey - 0.4, 0.42, 0, 7); ctx.fill();
+    if (f.glowEye && s < 0) { // Varg's ember eye smoulders through the gloom
+      const g = ctx.createRadialGradient(ex, ey, 0.5, ex, ey, 6.5);
+      g.addColorStop(0, 'rgba(255,90,50,0.75)'); g.addColorStop(1, 'rgba(255,60,40,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ex, ey, 6.5, 0, 7); ctx.fill();
+    }
+  }
+  // brows carry the personality
+  ctx.strokeStyle = f.brow === 'singed' ? 'rgba(200,190,170,0.55)' : f.hair;
+  ctx.lineWidth = f.brow === 'heavy' ? 2.1 : 1.5;
+  for (const s of [-1, 1]) {
+    const bx = cx + s * 3.7;
+    let y0 = hy - 3.9, y1 = hy - 3.9;
+    if (angry) { y0 = hy - 4.6; y1 = hy - 3.1; }                    // slanted down to centre
+    else if (f.expr === 'wild' || f.expr === 'grin') { y0 = y1 = hy - 4.7; } // raised
+    else if (f.expr === 'sly' && s > 0) { y0 = y1 = hy - 5; }       // one cocked brow
+    else if (f.brow === 'arched') { y0 = hy - 4.1; y1 = hy - 4.9; }
+    ctx.beginPath();
+    ctx.moveTo(bx - s * 2.5, s < 0 ? y1 : y0);
+    ctx.quadraticCurveTo(bx, Math.min(y0, y1) - 0.7, bx + s * 2.5, s < 0 ? y0 : y1);
+    ctx.stroke();
+  }
+}
+
+function drawFaceTrim(ctx, u, cx, hy, f, time) {
+  const outline = 'rgba(24,16,26,0.85)';
+  ctx.lineCap = 'round';
+  // ---- hair (fringe + sides show under every helm, cap and hat) ----
+  ctx.fillStyle = f.hair; ctx.strokeStyle = outline; ctx.lineWidth = 1;
+  const sideLock = (s, len, w = 3.4) => {
+    ctx.beginPath();
+    ctx.moveTo(cx + s * 9.4, hy - 4);
+    ctx.quadraticCurveTo(cx + s * (9.4 + w), hy + len * 0.4, cx + s * 8.6, hy + len);
+    ctx.quadraticCurveTo(cx + s * 6.8, hy + len * 0.4, cx + s * 7.2, hy - 3.4);
+    ctx.closePath(); ctx.fill();
+  };
+  switch (f.style) {
+    case 'short':
+      sideLock(-1, 3); sideLock(1, 3);
+      ctx.beginPath(); ctx.arc(cx, hy - 1, 9.8, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.quadraticCurveTo(cx, hy - 6.4, cx - 9.2, hy - 3.4); ctx.closePath(); ctx.fill();
+      break;
+    case 'mohawk': // crest rides over caps and between brute horns
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.4, hy - 8);
+      for (let i = 0; i <= 4; i++) ctx.lineTo(cx - 3.4 + i * 1.7, hy - 15.5 - (i % 2) * 3.4);
+      ctx.lineTo(cx + 3.4, hy - 8); ctx.quadraticCurveTo(cx, hy - 10.5, cx - 3.4, hy - 8);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      sideLock(-1, 2, 2.4); sideLock(1, 2, 2.4);
+      break;
+    case 'ponytail': { // Wren's copper tail, tied and swinging
+      const sway = Math.sin(time / 420 + u.x) * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx + 7.5, hy - 7);
+      ctx.quadraticCurveTo(cx + 15 + sway, hy + 2, cx + 12.5 + sway, hy + 15);
+      ctx.quadraticCurveTo(cx + 9 + sway, hy + 6, cx + 5.5, hy - 3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#3ec6b8'; ctx.fillRect(cx + 6.4, hy - 7.6, 4.6, 2.6);
+      ctx.fillStyle = f.hair; sideLock(-1, 4); sideLock(1, 2, 2.4);
+      break;
+    }
+    case 'braid': // segmented braid over one shoulder (Tamsin)
+      for (let i = 0; i < 5; i++) {
+        const bx = cx - 9.6 + (i % 2) * 1.8, by = hy + 1 + i * 4.4;
+        ctx.beginPath(); ctx.ellipse(bx, by, 3.1, 2.7, (i % 2 ? -0.5 : 0.5), 0, 7); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = '#e8b44a'; ctx.fillRect(cx - 11.4, hy + 21.5, 4.4, 2.4);
+      ctx.fillStyle = f.hair; sideLock(1, 5);
+      break;
+    case 'bun':
+      ctx.beginPath(); ctx.arc(cx + 7.8, hy - 8.6, 4.4, 0, 7); ctx.fill(); ctx.stroke();
+      sideLock(-1, 6, 2.8); sideLock(1, 4, 2.4);
+      break;
+    case 'long':
+      sideLock(-1, 17, 4.2); sideLock(1, 17, 4.2);
+      break;
+    case 'wild': // untamed spikes escaping every helm rim
+      for (let i = 0; i < 7; i++) {
+        const a = Math.PI * (1.08 + i * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * 8.6, hy + Math.sin(a) * 8.6);
+        ctx.lineTo(cx + Math.cos(a) * 14.5, hy + Math.sin(a) * 14.5 - 2);
+        ctx.lineTo(cx + Math.cos(a + 0.13) * 8.6, hy + Math.sin(a + 0.13) * 8.6);
+        ctx.closePath(); ctx.fill();
+      }
+      sideLock(-1, 6); sideLock(1, 6);
+      break;
+    case 'bald': // polished shine (Odo, the odd brute)
+      ctx.strokeStyle = 'rgba(255,240,210,0.75)'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(cx, hy - 0.6, 7.6, -2.5, -1.7); ctx.stroke();
+      break;
+  }
+  // ---- beard ----
+  if (f.beard === 'full' || f.beard === 'long') {
+    const len = f.beard === 'long' ? 21 : 11.5;
+    ctx.fillStyle = f.beardColor || f.hair; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 9.2, hy + 0.5);
+    ctx.quadraticCurveTo(cx - 9.8, hy + len * 0.62, cx, hy + len);
+    ctx.quadraticCurveTo(cx + 9.8, hy + len * 0.62, cx + 9.2, hy + 0.5);
+    ctx.quadraticCurveTo(cx + 5.4, hy + 5.6, cx, hy + 5.2);
+    ctx.quadraticCurveTo(cx - 5.4, hy + 5.6, cx - 9.2, hy + 0.5);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.lineWidth = 1.2; // grey streaks
+    for (const dx of [-4.6, 0, 4.6]) {
+      ctx.beginPath(); ctx.moveTo(cx + dx, hy + 6.4);
+      ctx.quadraticCurveTo(cx + dx * 1.15, hy + len * 0.7, cx + dx * 0.4, hy + len - 2.4); ctx.stroke();
+    }
+  } else if (f.beard === 'stubble') {
+    ctx.fillStyle = 'rgba(40,30,24,0.30)';
+    ctx.beginPath(); ctx.arc(cx, hy + 3.2, 8.4, 0.3, Math.PI - 0.3); ctx.closePath(); ctx.fill();
+  }
+  // ---- mouth, by expression (drawn over beard so it always reads) ----
+  const my = hy + 5.1;
+  ctx.strokeStyle = 'rgba(90,40,30,0.9)'; ctx.lineWidth = 1.5;
+  if (f.expr === 'grin' || f.expr === 'wild') {
+    ctx.fillStyle = '#6e2f26';
+    ctx.beginPath(); ctx.arc(cx, my - 0.8, 3.6, 0.12, Math.PI - 0.12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fdf6ea'; ctx.fillRect(cx - 3.2, my - 0.8, 6.4, 1.9); // teeth
+  } else if (f.expr === 'angry' || f.expr === 'menacing') {
+    ctx.beginPath(); ctx.moveTo(cx - 3, my + 1.2); ctx.quadraticCurveTo(cx, my - 1.1, cx + 3, my + 1.2); ctx.stroke();
+  } else if (f.expr === 'sly') {
+    ctx.beginPath(); ctx.moveTo(cx - 2.8, my + 0.4); ctx.quadraticCurveTo(cx + 0.8, my + 1.7, cx + 3.4, my - 0.7); ctx.stroke();
+  } else if (f.expr === 'stern') {
+    ctx.beginPath(); ctx.moveTo(cx - 2.8, my + 0.5); ctx.lineTo(cx + 2.8, my + 0.5); ctx.stroke();
+  } else { // calm / gentle smile
+    ctx.beginPath(); ctx.arc(cx, my - 1.6, 3.1, 0.35, Math.PI - 0.35); ctx.stroke();
+  }
+  // ---- signature marks ----
+  if (f.tusks) {
+    ctx.fillStyle = '#f3e9d2'; ctx.strokeStyle = outline; ctx.lineWidth = 0.9;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + s * 4.6, hy + 7.6); ctx.lineTo(cx + s * 5.9, hy + 2.6); ctx.lineTo(cx + s * 6.8, hy + 7.4);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+  if (f.scar) {
+    ctx.strokeStyle = 'rgba(240,190,170,0.95)'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (f.scar === 'face') { ctx.moveTo(cx - 6.4, hy - 5.4); ctx.lineTo(cx + 1.8, hy + 4.6); }
+    else if (f.scar === 'brow') { ctx.moveTo(cx + 4.9, hy - 6); ctx.lineTo(cx + 3.4, hy - 1.4); }
+    else { ctx.moveTo(cx - 7.4, hy + 1.2); ctx.lineTo(cx - 4.6, hy + 5.6); }
+    ctx.stroke();
+    ctx.lineWidth = 0.9;
+    for (let i = 1; i <= 2; i++) { // stitch ticks
+      const t = i / 3;
+      const sx = f.scar === 'face' ? cx - 6.4 + 8.2 * t : cx - 7.4 + 2.8 * t;
+      const sy = f.scar === 'face' ? hy - 5.4 + 10 * t : hy + 1.2 + 4.4 * t;
+      ctx.beginPath(); ctx.moveTo(sx - 1.1, sy + 0.8); ctx.lineTo(sx + 1.1, sy - 0.8); ctx.stroke();
+    }
+  }
+  if (f.eyepatch) {
+    ctx.strokeStyle = '#241a12'; ctx.lineWidth = 1.7;
+    ctx.beginPath(); ctx.moveTo(cx - 9, hy - 7.5); ctx.lineTo(cx + 9.4, hy + 1.5); ctx.stroke();
+    ctx.fillStyle = '#241a12';
+    ctx.beginPath(); ctx.ellipse(cx + 3.7, hy - 0.6, 3.3, 2.9, 0.3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#e8b44a'; ctx.font = 'bold 5px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText('✦', cx + 3.7, hy + 1.1);
+  }
+  if (f.mask === 'cloth') { // slinger's dust mask, eyes do the talking
+    ctx.fillStyle = '#7a4a3a'; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 9.4, hy + 2.2); ctx.quadraticCurveTo(cx, hy + 4.6, cx + 9.4, hy + 2.2);
+    ctx.quadraticCurveTo(cx + 8.6, hy + 10.6, cx, hy + 10.2);
+    ctx.quadraticCurveTo(cx - 8.6, hy + 10.6, cx - 9.4, hy + 2.2);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,220,180,0.5)'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(cx - 8.4, hy + 5); ctx.quadraticCurveTo(cx, hy + 7.2, cx + 8.4, hy + 5); ctx.stroke();
+  } else if (f.mask === 'half') { // hexer's porcelain half-mask
+    ctx.fillStyle = '#efe6da'; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(cx, hy, 9.8, Math.PI * 0.52, Math.PI * 1.48);
+    ctx.quadraticCurveTo(cx - 1.5, hy, cx - 0.4, hy + 9.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2a1a26';
+    ctx.beginPath(); ctx.ellipse(cx - 3.7, hy - 0.6, 2.3, 1.7, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#b678e8';
+    ctx.beginPath(); ctx.arc(cx - 3.7, hy - 0.45, 1.05, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#c94a7a'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(cx - 6.8, hy + 4.4); ctx.quadraticCurveTo(cx - 4.4, hy + 6.2, cx - 1.6, hy + 5.2); ctx.stroke();
+  }
+  if (f.glasses) { // Odo's round spectacles, forever slightly singed
+    ctx.strokeStyle = '#8c6a2a'; ctx.lineWidth = 1.3;
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(cx + s * 3.7, hy - 0.6, 3.3, 0, 7); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(cx - 0.5, hy - 1); ctx.lineTo(cx + 0.5, hy - 1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx - 5.6, hy + 0.9); ctx.lineTo(cx - 2.6, hy - 2.4); ctx.stroke();
+  }
+  if (f.circlet) { // Pell's lantern circlet
+    ctx.strokeStyle = '#e8b44a'; ctx.lineWidth = 1.9;
+    ctx.beginPath(); ctx.arc(cx, hy - 1.2, 9.4, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke();
+    const g = ctx.createRadialGradient(cx, hy - 9.6, 0.5, cx, hy - 9.6, 5.5);
+    g.addColorStop(0, 'rgba(255,240,190,0.95)'); g.addColorStop(1, 'rgba(255,210,90,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, hy - 9.6, 5.5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath(); ctx.moveTo(cx, hy - 12); ctx.lineTo(cx + 2.2, hy - 9.4); ctx.lineTo(cx, hy - 6.8);
+    ctx.lineTo(cx - 2.2, hy - 9.4); ctx.closePath(); ctx.fill();
+  }
+  if (f.crown) { // Varg's crown of ash — jagged spikes, ember gems
+    ctx.fillStyle = '#3a3238'; ctx.strokeStyle = outline; ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8.6, hy - 8.2);
+    for (let i = 0; i <= 4; i++) {
+      ctx.lineTo(cx - 8.6 + i * 4.3, hy - 15.5 - (i === 2 ? 3.4 : (i % 2) * 1.8));
+      if (i < 4) ctx.lineTo(cx - 6.45 + i * 4.3, hy - 10.6);
+    }
+    ctx.lineTo(cx + 8.6, hy - 8.2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = u.enraged ? '#ff7a3a' : '#c94a2a';
+    for (const dx of [-4.3, 0, 4.3]) { ctx.beginPath(); ctx.arc(cx + dx, hy - 9.6, 1.25, 0, 7); ctx.fill(); }
+  }
+  if (f.earring) {
+    ctx.strokeStyle = '#e8b44a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx - 10.2, hy + 4.6, 2.1, 0, 7); ctx.stroke();
+  }
+  if (f.mole) {
+    ctx.fillStyle = 'rgba(60,35,25,0.9)';
+    ctx.beginPath(); ctx.arc(cx + 5.6, hy + 5, 0.85, 0, 7); ctx.fill();
+  }
+}
+
 export function drawUnitBody(ctx, u, cx, cy, time) {
   const c = CLASSES[u.cls];
   const boss = !!c.boss;
@@ -261,8 +528,7 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   ctx.beginPath(); ctx.ellipse(cx, cy + 24, 23, 8.5, 0, 0, 7); ctx.stroke();
   ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.ellipse(cx, cy + 24, 19.5, 6.8, 0, 0, 7); ctx.stroke();
-  const foe = u.side === 'enemy';
-  const skin = foe ? '#cf9470' : '#eec39a';
+  const face = faceFor(u); // every character wears their own face
   const outline = 'rgba(24,16,26,0.85)';
   // flowing cloak behind
   const sway = Math.sin(time / 620 + u.x) * 2.2;
@@ -289,15 +555,8 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
   // belt
   ctx.fillStyle = 'rgba(30,20,14,0.9)'; ctx.fillRect(cx - 10, cy + 10, 20, 4.5);
   ctx.fillStyle = '#e8b44a'; ctx.fillRect(cx - 3, cy + 10, 6, 4.5);
-  // head with warm rim light
-  ctx.fillStyle = skin; ctx.strokeStyle = outline; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(cx, cy - 19, 9.5, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,196,110,0.8)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy - 19, 9.5, -2.4, -0.9); ctx.stroke();
-  ctx.fillStyle = '#241a12';
-  ctx.fillRect(cx - 4.8, cy - 20, 2.6, 2.8); ctx.fillRect(cx + 2.2, cy - 20, 2.6, 2.8);
-  ctx.strokeStyle = 'rgba(90,50,30,0.8)'; ctx.lineWidth = 1.3;
-  ctx.beginPath(); ctx.arc(cx, cy - 14.5, 3.2, 0.25, Math.PI - 0.25); ctx.stroke();
+  // head: distinct face per character (skin, eyes, brows, expression)
+  drawFaceBase(ctx, cx, cy - 19, face);
   const steel = '#dde5ee', steelD = '#97a3b1', wood = '#7a5636';
   ctx.lineCap = 'round';
   switch (u.cls) {
@@ -416,6 +675,8 @@ export function drawUnitBody(ctx, u, cx, cy, time) {
       break;
     }
   }
+  // hair, beard, mouth and signature marks ride over the headgear
+  drawFaceTrim(ctx, u, cx, cy - 19, face, time);
   if (u.stunned) {
     ctx.fillStyle = '#ffe27a'; ctx.font = 'bold 16px Georgia'; ctx.textAlign = 'center';
     ctx.fillText('✦ ✦', cx, cy - 46 + Math.sin(time / 200) * 2.5);
